@@ -7,7 +7,7 @@
 // ============================================================================
 (function () {
   "use strict";
-  var APP_VERSION = "3.1";
+  var APP_VERSION = "3.2";
   var REPO = "dylanmeschner/SpeechSplit";
   var SITE = "https://dylanmeschner.github.io/SpeechSplit/";
   var RELEASES = "https://github.com/" + REPO + "/releases";
@@ -72,6 +72,7 @@
     school: "M5 13.18v4L12 21l7-3.82v-4L12 17l-7-3.82zM12 3L1 9l11 6 9-4.91V17h2V9L12 3z",
     globe: "M11.99 2C6.47 2 2 6.48 2 12s4.47 10 9.99 10C17.52 22 22 17.52 22 12S17.52 2 11.99 2zm6.93 6h-2.95c-.32-1.25-.78-2.45-1.38-3.56 1.84.63 3.37 1.91 4.33 3.56zM12 4.04c.83 1.2 1.48 2.53 1.91 3.96h-3.82c.43-1.43 1.08-2.76 1.91-3.96zM4.26 14C4.1 13.36 4 12.69 4 12s.1-1.36.26-2h3.38c-.08.66-.14 1.32-.14 2 0 .68.06 1.34.14 2H4.26zm.82 2h2.95c.32 1.25.78 2.45 1.38 3.56-1.84-.63-3.37-1.9-4.33-3.56zm2.95-8H5.08c.96-1.66 2.49-2.93 4.33-3.56C8.81 5.55 8.35 6.75 8.03 8zM12 19.96c-.83-1.2-1.48-2.53-1.91-3.96h3.82c-.43 1.43-1.08 2.76-1.91 3.96zM14.34 14H9.66c-.09-.66-.16-1.32-.16-2 0-.68.07-1.35.16-2h4.68c.09.65.16 1.32.16 2 0 .68-.07 1.34-.16 2zm.25 5.56c.6-1.11 1.06-2.31 1.38-3.56h2.95c-.96 1.65-2.49 2.93-4.33 3.56zM16.36 14c.08-.66.14-1.32.14-2 0-.68-.06-1.34-.14-2h3.38c.16.64.26 1.31.26 2s-.1 1.36-.26 2h-3.38z",
     inventory: "M20 2H4c-1 0-2 .9-2 2v3.01c0 .72.43 1.34 1 1.69V20c0 1.1 1.1 2 2 2h14c.9 0 2-.9 2-2V8.7c.57-.35 1-.97 1-1.69V4c0-1.1-1-2-2-2zm-5 12H9v-2h6v2zm5-7H4V4l16-.02V7z",
+    copy: "M16 1H4c-1.1 0-2 .9-2 2v14h2V3h12V1zm3 4H8c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h11c1.1 0 2-.9 2-2V7c0-1.1-.9-2-2-2zm0 16H8V7h11v14z",
   };
   function icon(name) { return '<svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="' + P[name] + '"/></svg>'; }
 
@@ -109,8 +110,10 @@
     showAdjusted: true, flashAlerts: true, vibrateAlerts: false, celebrateTolerance: 0, lecternMode: false,
     speechSort: "LAST_USED", installHintHidden: false,
     tutorialSeen: false, lastSeenVersion: "", runMode: "practice", meetingKind: "midweek", meetingLang: "",
+    // When the meetings start: minutes after midnight (-1 = not set), weekday 1 = Monday ... 7 = Sunday
+    midweekStart: -1, midweekDay: 2, weekendStart: -1, weekendDay: 7,
   };
-  // subparts: sub-parts of meeting parts, by "2026-11-02/mw-p1" (midweek, per week) or "weekend/we-talk"
+  // subparts: sub-parts of meeting parts, by week and part: "2026-11-02/mw-p1" or "2026-11-02/we-talk"
   var data = { plans: [], runs: [], folders: [], subparts: {}, settings: Object.assign({}, DEFAULT_SETTINGS) };
   var hadData = false; // something was saved before this start (an existing user)
   function load() {
@@ -235,6 +238,7 @@
     screen: "library",       // library | archive | settings | edit | ready | timer | history | meeting
     plan: null,              // the active speech (a copy while editing), or a meeting / one-part drill
     editOriginal: null, editReturn: "library", quick: false,
+    late: 0,                 // a meeting began this many seconds after its start time (3.2)
     expandedRun: null, celebrating: false,
     folder: null,            // id of the open folder in the library (null: the library itself)
     drill: null,             // practising one part: { planId, index, attempts: [seconds...] }
@@ -330,6 +334,12 @@
   }
   function tickNow() { E.now = clockMs(); }
   function eStart(n) { E.running = false; E.count = n; E.rec = new Array(n).fill(0); E.index = 0; E.finAt = null; eResume(); }
+  /** Starts at segment [at], with the time of the segments before it already filled in ([before], ms). */
+  function eStartAt(n, at, before) {
+    E.running = false; E.count = n; E.index = Math.max(0, Math.min(at, n - 1)); E.finAt = null;
+    E.rec = new Array(n).fill(0).map(function (_, i) { return i < E.index ? Math.max(0, before[i] || 0) : 0; });
+    eResume();
+  }
   function eResume() { if (E.running || isFinished() || !isActive()) return; E.start = clockMs(); E.now = E.start; E.running = true; }
   function ePause() { if (!E.running) return; commit(); E.running = false; }
   function commit() { var tt = clockMs(); addTo(E.index, tt - E.start); E.start = tt; E.now = tt; }
@@ -362,7 +372,7 @@
   function persistRun() {
     try {
       if (!isActive() || !ui.plan) { localStorage.removeItem(RUN_KEY); return; }
-      localStorage.setItem(RUN_KEY, JSON.stringify({ E: E, plan: ui.plan, quick: ui.quick, drill: ui.drill, recordedRunId: recordedRunId }));
+      localStorage.setItem(RUN_KEY, JSON.stringify({ E: E, plan: ui.plan, quick: ui.quick, drill: ui.drill, recordedRunId: recordedRunId, late: ui.late || 0 }));
     } catch (e) {}
   }
   function restoreRun() {
@@ -375,7 +385,7 @@
       if (r.plan.drill && !(r.drill && planById(r.drill.planId))) return false;
       Object.assign(E, r.E);
       ui.plan = own ? r.plan : planById(r.plan.id);
-      ui.quick = !!r.quick; ui.drill = r.plan.drill ? r.drill : null; recordedRunId = r.recordedRunId || null;
+      ui.quick = !!r.quick; ui.drill = r.plan.drill ? r.drill : null; recordedRunId = r.recordedRunId || null; ui.late = r.late || 0;
       if (ui.plan.segments.length !== E.count) { eStop(); return false; }
       ui.screen = "timer";
       tickNow();
@@ -518,10 +528,10 @@
     return { id: MIDWEEK_ID, title: t3("meetingMidweekTitle")(weekLabel(week.start, lang)), segments: segs,
       meeting: { kind: "midweek", buffer: MIDWEEK_BUFFER, week: week.start, reading: week.reading || "" } };
   }
-  /** The weekend meeting is the same every week: 1 hour 45 minutes. */
+  /** The weekend meeting is the same every week: 1 hour 45 minutes. It's always this week's (no week picker). */
   function weekendPlan(l) {
     var S = window.STR3[l] || window.STR3.en;
-    return { id: WEEKEND_ID, title: t3("meetingWeekendTitle"), meeting: { kind: "weekend", buffer: 0 }, segments: [
+    return { id: WEEKEND_ID, title: t3("meetingWeekendTitle"), meeting: { kind: "weekend", buffer: 0, week: mondayIso(0) }, segments: [
       { id: "we-song1", title: S.songPrayer, targetSeconds: 300 },
       { id: "we-talk", title: S.publicTalk, targetSeconds: 30 * 60 },
       { id: "we-song2", title: S.song, targetSeconds: 300 },
@@ -542,15 +552,28 @@
   // --- Sub-parts of a meeting part ---------------------------------------------------
   // The chairman can split a part into sub-parts on the meeting screen (or bring in a saved speech),
   // for example when he has a part himself. Kept per week and part, so a meeting can be prepared ahead.
-  function subKey(plan, segId) { var m = plan.meeting; return (m && m.kind === "midweek" && m.week ? m.week : "weekend") + "/" + segId; }
+  // "weekend/we-talk" is how 3.1 kept the weekend meeting's, for every week at once: pruneSubs moves them to this week
+  function subKey(plan, segId) { var m = plan.meeting; return (m && m.week ? m.week : "weekend") + "/" + segId; }
   function subsOf(plan, seg) { return data.subparts[subKey(plan, seg.id)] || []; }
   /** Replaces a part's sub-parts (an empty list removes them) and saves. Old weeks are dropped along the way. */
   function setSubs(plan, seg, list) {
     var key = subKey(plan, seg.id);
     if (list.length) data.subparts[key] = list; else delete data.subparts[key];
-    var oldest = mondayIso(-8);
-    Object.keys(data.subparts).forEach(function (k) { var w = k.split("/")[0]; if (w !== "weekend" && w < oldest) delete data.subparts[k]; });
+    pruneSubs();
     save();
+  }
+  /** Drops old weeks, and moves 3.1's weekend sub-parts to this week (unless it has its own). Returns true if anything changed. */
+  function pruneSubs() {
+    var oldest = mondayIso(-8), now = mondayIso(0), changed = false;
+    Object.keys(data.subparts).forEach(function (k) {
+      var w = k.split("/")[0], list = data.subparts[k];
+      if (w === "weekend") {
+        var moved = now + "/" + k.slice(k.indexOf("/") + 1);
+        if (list && list.length && !data.subparts[moved]) data.subparts[moved] = list;
+        delete data.subparts[k]; changed = true;
+      } else if (w < oldest || !list || !list.length) { delete data.subparts[k]; changed = true; }
+    });
+    return changed;
   }
   /**
    * The plan the timer runs: every part that has sub-parts is replaced by them. If they're shorter than
@@ -730,6 +753,9 @@
   }
   function saveEdit() {
     var p = ui.plan;
+    // Every part needs a time (empty or 0:00 isn't a part)
+    if (!p.segments.length) { toast(t3("speechNeedsParts")); return; }
+    if (p.segments.some(function (s) { return !(s.targetSeconds > 0); })) { toast(t3("partNeedsTime")); return; }
     p.title = p.title.trim() || t("untitledSpeech");
     if (!p.createdAt) p.createdAt = Date.now();
     var i = data.plans.findIndex(function (x) { return x.id === p.id; });
@@ -743,6 +769,17 @@
     data.plans = data.plans.filter(function (x) { return x.id !== p.id; });
     data.runs = data.runs.filter(function (r) { return r.planId !== p.id; });
     save();
+    // The deleted speech may be the one open: close it, so it can't be started
+    if (ui.plan && ui.plan.id === p.id && ["ready", "history", "edit"].indexOf(ui.screen) >= 0) { ui.plan = null; ui.editOriginal = null; go("library"); }
+  }
+  /** A copy of a speech, right after it in the same folder: "Title (copy)". The history isn't copied. */
+  function duplicatePlan(p) {
+    var c = JSON.parse(JSON.stringify(p));
+    c.id = newId(); c.title = t3("copyOf")(p.title); c.createdAt = Date.now(); delete c.lastUsedAt; c.archived = false;
+    c.segments.forEach(function (s) { s.id = newId(); });
+    var i = data.plans.findIndex(function (x) { return x.id === p.id; });
+    data.plans.splice(i >= 0 ? i + 1 : data.plans.length, 0, c);
+    save(); toast(t3("copyMade")); render();
   }
   function exportText(p) {
     var o = { title: p.title };
@@ -786,7 +823,7 @@
     return { name: speechFileName(p.title), text: JSON.stringify(o, null, 2) + "\n" };
   }
   // Settings in a backup: only the choices a person makes, written the way the apps write them
-  var SHARED_SETTINGS = ["language", "themeMode", "celebrateTolerance", "warningPercent", "clockMode", "showAdjusted", "flashAlerts", "vibrateAlerts", "keepScreenOn", "lecternMode", "speechSort"];
+  var SHARED_SETTINGS = ["language", "themeMode", "celebrateTolerance", "warningPercent", "clockMode", "showAdjusted", "flashAlerts", "vibrateAlerts", "keepScreenOn", "lecternMode", "speechSort", "midweekStart", "midweekDay", "weekendStart", "weekendDay"];
   function settingsToFile() {
     var s = data.settings, o = {};
     SHARED_SETTINGS.forEach(function (k) { o[k] = s[k]; });
@@ -803,6 +840,9 @@
     if (typeof o.meetingLanguage === "string") s.meetingLang = o.meetingLanguage;
     if (WARNING_OPTIONS.indexOf(s.warningPercent) < 0) s.warningPercent = 10;
     if (CELEBRATE_OPTIONS.indexOf(s.celebrateTolerance) < 0) s.celebrateTolerance = 0;
+    ["midweekStart", "weekendStart"].forEach(function (k) { if (!(s[k] >= 0 && s[k] < 1440)) s[k] = -1; });
+    if (!(s.midweekDay >= 1 && s.midweekDay <= 7)) s.midweekDay = 2;
+    if (!(s.weekendDay >= 1 && s.weekendDay <= 7)) s.weekendDay = 7;
   }
   function subpartsFromFile(o) {
     var out = {};
@@ -933,6 +973,7 @@
         // Sub-parts for parts that have none here; what's here is kept
         Object.keys(subparts || {}).forEach(function (k) { if (!data.subparts[k]) data.subparts[k] = subparts[k]; });
       }
+      pruneSubs();
       save(); toast(f("importedCount")(count)); render();
     };
     dialog({ title: t("importLibraryTitle"), body: '<p class="sub" style="margin:0">' + esc(f("importLibraryText")(plans.length, runs.length)) + "</p>",
@@ -969,14 +1010,113 @@
 
   // --- Timer actions -------------------------------------------------------------
   var alerted = {}, ticker = null;
-  function startTimer() {
+  function startTimer(at, before) {
     var plan = ui.plan;
     if (!plan || !plan.segments.length) return;
     alerted = {}; ui.celebrating = false; recordedRunId = null;
+    if (!plan.meeting) ui.late = 0;
     if (!ui.quick && !plan.meeting && !plan.drill) replacePlan(plan.id, function (p) { p.lastUsedAt = Date.now(); return p; });
-    eStart(plan.segments.length);
+    if (at > 0) eStartAt(plan.segments.length, at, before); else eStart(plan.segments.length);
     go("timer");
     afterChange();
+  }
+
+  // --- Meeting start and the clock (3.2) -------------------------------------------
+  /** Today at [minutes] after midnight, local time. */
+  function todayAt(minutes) { var d = new Date(); d.setHours(Math.floor(minutes / 60), minutes % 60, 0, 0); return d.getTime(); }
+  function meetingStartOf(kind) { return kind === "weekend" ? data.settings.weekendStart : data.settings.midweekStart; }
+  function meetingDayOf(kind) { return kind === "weekend" ? data.settings.weekendDay : data.settings.midweekDay; }
+  /** Today's start of the meeting, or null when it isn't set or now is too far from it to be that meeting. */
+  function meetingStartMs(kind) {
+    var m = meetingStartOf(kind); if (!(m >= 0)) return null;
+    var st = todayAt(m), now = Date.now();
+    return now >= st - 2 * 3600e3 && now <= st + 4 * 3600e3 ? st : null;
+  }
+  /** Seconds until the meeting starts, on the meeting day and before the start; otherwise null. */
+  function meetingCountdown(kind) {
+    var m = meetingStartOf(kind); if (!(m >= 0)) return null;
+    if (((new Date().getDay() + 6) % 7) + 1 !== meetingDayOf(kind)) return null;
+    var left = todayAt(m) - Date.now();
+    return left > 0 ? Math.ceil(left / 1000) : null;
+  }
+  /** When each part starts if the meeting keeps to plan from its start time ("19:05"), or null. */
+  function planClocks(plan) {
+    var m = meetingStartOf(plan.meeting.kind); if (!(m >= 0)) return null;
+    var at = todayAt(m);
+    return plan.segments.map(function (s) { var c = clockTime(at); at += s.targetSeconds * 1000; return c; });
+  }
+  /**
+   * Starts the meeting at part [at] (0 = the start). The parts before it count as done on time; with the
+   * start time set, the clock says how far behind or ahead it is ("it's 19:10, part 5 was planned for 19:05").
+   */
+  function startMeetingAt(at) {
+    var m = chosenMeeting(); if (!m) return;
+    ui.plan = expandSubparts(m); ui.quick = false; ui.drill = null;
+    at = Math.max(0, Math.min(at || 0, ui.plan.segments.length - 1));
+    var before = ui.plan.segments.slice(0, at).map(function (s) { return s.targetSeconds * 1000; });
+    var sum = before.reduce(function (a, b) { return a + b; }, 0), st = meetingStartMs(ui.plan.meeting.kind);
+    ui.late = st == null ? 0 : Math.trunc((Date.now() - st) / 1000) - Math.trunc(sum / 1000);
+    startTimer(at, before);
+  }
+  /** The countdown on the meeting screen, refreshed every second while it's open. */
+  function updateCountdown() {
+    var el = document.getElementById("meet-countdown"); if (!el) return;
+    var kind = data.settings.meetingKind === "weekend" ? "weekend" : "midweek", left = chosenMeeting() ? meetingCountdown(kind) : null;
+    el.textContent = left == null ? "" : t3("meetingStartsIn")(fmt(left));
+    el.style.display = left == null ? "none" : "";
+  }
+  setInterval(function () { if (ui.screen === "meeting") updateCountdown(); }, 1000);
+  function joinDialog() {
+    var m = chosenMeeting(); if (!m) return;
+    var run = expandSubparts(m), clocks = planClocks(run);
+    var body = '<p class="sub" style="margin:0 0 6px">' + esc(t3("meetingJoinHint")) + "</p>" +
+      (clocks ? "" : '<p class="sub small" style="margin:0 0 8px">' + esc(t3("meetingJoinClock")) + "</p>") +
+      '<div class="joinlist">' + run.segments.map(function (s, i) {
+        return '<button class="prow" data-join="' + i + '">' + (clocks ? '<small class="tnum sub" style="margin-right:12px">' + esc(clocks[i]) + "</small>" : "") +
+          "<span>" + esc(fullTitle(s)) + '</span><b class="tnum">' + fmt(s.targetSeconds) + "</b></button>";
+      }).join("") + "</div>";
+    var d = dialog({ title: t3("meetingJoin"), body: body, actions: [{ label: t("cancel"), cls: "tbtn" }] });
+    Array.prototype.forEach.call(d.querySelectorAll("[data-join]"), function (b) {
+      b.addEventListener("click", function () { closeDialog(); startMeetingAt(+b.dataset.join); });
+    });
+  }
+  function meetingStartDialog(kind) {
+    var s = data.settings, days = t3("weekdays").split(","), day = meetingDayOf(kind), cur = meetingStartOf(kind);
+    var body = '<div class="chips" id="ms-days">' + days.map(function (n, i) {
+      return '<button class="chip' + (i + 1 === day ? " on" : "") + '" data-day="' + (i + 1) + '">' + esc(n) + "</button>";
+    }).join("") + '</div><label class="field" style="margin-top:14px"><span>' + esc(t3("meetingStartTime")) + '</span><input id="ms-time" inputmode="decimal" maxlength="5" value="' +
+      esc(cur >= 0 ? clockOf(cur) : "") + '"></label>';
+    var save1 = function (minutes) {
+      if (kind === "weekend") { s.weekendStart = minutes; s.weekendDay = day; } else { s.midweekStart = minutes; s.midweekDay = day; }
+      save(); closeDialog(); render();
+    };
+    var d = dialog({ title: kind === "weekend" ? t3("meetingWeekend") : t3("meetingMidweek"), body: body, actions: [
+      cur >= 0 ? { label: t3("meetingStartClear"), cls: "tbtn", onClick: function () { save1(-1); } } : { label: t("cancel"), cls: "tbtn" },
+      { label: t3("ok"), cls: "btn", id: "ms-ok", onClick: function () { var m = parseClock(d.querySelector("#ms-time").value); if (m >= 0) save1(m); } },
+    ] });
+    var input = d.querySelector("#ms-time"), ok = d.querySelector("#ms-ok");
+    var check = function () { ok.disabled = parseClock(input.value) < 0; input.classList.toggle("bad", !!input.value.trim() && ok.disabled); };
+    input.addEventListener("input", check); check();
+    Array.prototype.forEach.call(d.querySelectorAll("[data-day]"), function (b) {
+      b.addEventListener("click", function () {
+        day = +b.dataset.day;
+        Array.prototype.forEach.call(d.querySelectorAll("[data-day]"), function (x) { x.classList.toggle("on", x === b); });
+      });
+    });
+  }
+  /** 1110 -> "18:30". */
+  function clockOf(m) { return String(Math.floor(m / 60)).padStart(2, "0") + ":" + String(m % 60).padStart(2, "0"); }
+  /** "18:30", "18.30", "1830", "18" -> minutes after midnight; -1 if it isn't a time of day. */
+  function parseClock(v) {
+    var x = String(v || "").trim().replace(/[.,]/g, ":"), h, m;
+    if (!x) return -1;
+    if (x.indexOf(":") >= 0) { h = x.split(":")[0]; m = x.split(":")[1]; }
+    else if (x.length <= 2) { h = x; m = "0"; }
+    else if (x.length <= 4) { h = x.slice(0, -2); m = x.slice(-2); }
+    else return -1;
+    if (!/^\d+$/.test(h) || !/^\d+$/.test(m)) return -1;
+    h = +h; m = +m;
+    return h >= 0 && h <= 23 && m >= 0 && m <= 59 ? h * 60 + m : -1;
   }
   function startQuick(minutes) {
     ui.plan = { id: "quick", title: f("quickName")(minutes), segments: [{ id: "quick-1", title: t("quickTimer"), targetSeconds: minutes * 60 }] };
@@ -1039,8 +1179,13 @@
     syncWakeLock();
     if (rerender && ui.screen === "timer") render();
   }
+  var shownSecond = -1; // the total second the timer screen last drew
   function tick() {
     tickNow();
+    // Every clock shows whole seconds: only redraw (and check the alerts) when the total passes one
+    var sec = totalElapsed();
+    if (sec === shownSecond) return;
+    shownSecond = sec;
     checkAlerts();
     if (ui.screen === "timer") updateTimer();
   }
@@ -1184,6 +1329,14 @@
       '<div class="setting"><h4>' + esc(t("warningTitle")) + "</h4><p>" + esc(t("warningDesc")) + "</p>" + chips("warningPercent", WARNING_OPTIONS, s.warningPercent, function (p) { return p === 0 ? t("warningOff") : f("percent")(p); }) + "</div>" +
       switchRow("showAdjusted", t("showAdjustedTitle"), t("showAdjustedDesc")) +
       '<div class="setting"><h4>' + esc(t("celebrateTitle")) + "</h4><p>" + esc(t("celebrateDesc")) + "</p>" + chips("celebrateTolerance", CELEBRATE_OPTIONS, s.celebrateTolerance, function (v) { return v === -1 ? t("celebrateOff") : v === 0 ? t("celebrateExact") : f("within")(v); }) + "</div></div></div>";
+    // When the meetings start: the countdown and "ahead/behind" against the clock in meeting mode
+    var days = t3("weekdays").split(","), startRow = function (kind, label) {
+      var m = meetingStartOf(kind);
+      return '<button class="linkrow" data-a="meeting-start-time" data-kind="' + kind + '"><span>' + esc(label) + '</span><b class="tnum' + (m >= 0 ? "" : " sub") + '" style="font-weight:' + (m >= 0 ? 700 : 400) + '">' +
+        esc(m >= 0 ? days[meetingDayOf(kind) - 1] + " " + clockOf(m) : t3("meetingStartNotSet")) + "</b></button>";
+    };
+    html += '<div class="section"><div class="label">' + esc(t3("meetingStartTitle")) + '</div><div class="card"><p class="sub small" style="margin:0 0 6px">' + esc(t3("meetingStartDesc")) + "</p>" +
+      startRow("midweek", t3("meetingMidweek")) + startRow("weekend", t3("meetingWeekend")) + "</div></div>";
     html += '<div class="section"><div class="label">' + esc(t("sectionAlerts")) + '</div><div class="card">' + switchRow("flashAlerts", t("flashTitle"), t("flashDesc")) +
       (navigator.vibrate && !isIos() ? switchRow("vibrateAlerts", t("vibrateTitle"), t("vibrateDesc")) : "") + "</div></div>";
     html += '<div class="section"><div class="label">' + esc(t("keyboardTitle")) + '</div><div class="card"><p class="sub small" style="margin:0;white-space:pre-line">' + esc(t("keyboardDescWeb")) + "</p></div></div>";
@@ -1284,10 +1437,12 @@
       }).join("") + '<div class="prow total"><span id="meet-total-label"></span><b class="tnum" id="meet-total"></b></div></div>';
     }
     var runs = runsFor(kind === "weekend" ? WEEKEND_ID : MIDWEEK_ID).length;
-    html += '<span style="flex:1"></span><div class="stack"><button class="btn big block" data-a="meeting-start" ' + (plan ? "" : "disabled") + ">" + icon("play") + esc(t3("meetingStart")) + "</button>" +
-      '<div class="links" style="justify-content:center"><button class="tbtn sub" data-a="meeting-history">' + esc(runs ? t("history") + " (" + runs + ")" : t("history")) + "</button></div></div>";
+    html += '<span style="flex:1"></span><div class="stack"><p class="countdown tnum" id="meet-countdown"></p><button class="btn big block" data-a="meeting-start" ' + (plan ? "" : "disabled") + ">" + icon("play") + esc(t3("meetingStart")) + "</button>" +
+      '<div class="links" style="justify-content:center"><button class="tbtn" data-a="meeting-join" ' + (plan ? "" : "disabled") + ">" + esc(t3("meetingJoin")) + "</button>" +
+      '<button class="tbtn sub" data-a="meeting-history">' + esc(runs ? t("history") + " (" + runs + ")" : t("history")) + "</button></div></div>";
     root.innerHTML = html + "</div>" + tabs();
     if (plan) meetingTotals(plan);
+    updateCountdown();
   }
   /** Under a folded-out part: its sub-parts (name and time), and the three things you can do with them. */
   function subsEditor(seg, subs) {
@@ -1409,6 +1564,7 @@
     return h;
   }
   function setPill(el, d, warn) { if (!el) return; el.textContent = fmtDiff(d); el.className = "pill tnum" + (d > 0 ? " over" : warn ? " warn" : ""); }
+  var lastSchedule = 0;
   function updateTimer() {
     var p = ui.plan; if (!p) return;
     var segs = p.segments, idx = E.index, fin = isFinished(), st = data.settings;
@@ -1417,7 +1573,8 @@
     for (var i = 0; i < Math.min(idx, segs.length); i++) pastBanked += el[i] - segs[i].targetSeconds;
     var cur = segs[idx];
     var segDiff = cur ? el[idx] - cur.targetSeconds : 0;
-    var schedule = fin ? tot - totalTarget(p) : pastBanked + Math.max(0, segDiff);
+    var schedule = (fin ? tot - totalTarget(p) : pastBanked + Math.max(0, segDiff)) + (p.meeting ? ui.late || 0 : 0);
+    lastSchedule = schedule;
     var $ = function (id) { return document.getElementById(id); };
     if (st.lecternMode && !fin && $("l-clock")) {
       var rem = cur.targetSeconds - el[idx], s1 = status(rem, cur.targetSeconds, st.warningPercent);
@@ -1702,7 +1859,9 @@
     "week-next": function () { ui.weekOffset++; ui.openPart = null; render(); },
     "week-now": function () { ui.weekOffset = 0; ui.openPart = null; render(); },
     // The timer runs the meeting with every split part replaced by its sub-parts
-    "meeting-start": function () { var m = chosenMeeting(); if (!m) return; ui.plan = expandSubparts(m); ui.quick = false; ui.drill = null; startTimer(); },
+    "meeting-start": function () { startMeetingAt(0); },
+    "meeting-join": function () { joinDialog(); },
+    "meeting-start-time": function (el) { meetingStartDialog(el.dataset.kind); },
     "meeting-history": function () {
       ui.plan = chosenMeeting() || (data.settings.meetingKind === "weekend" ? weekendPlan(meetingLang()) : { id: MIDWEEK_ID, title: t3("meetingMidweek"), segments: [], meeting: { kind: "midweek", buffer: MIDWEEK_BUFFER } });
       ui.expandedRun = null; go("history");
@@ -1721,6 +1880,7 @@
       var p = planById(el.dataset.id); if (!p) return;
       menu(el, [
         { icon: "edit", text: t("edit"), onClick: function () { startEditing(p, "library"); } },
+        { icon: "copy", text: t3("duplicate"), onClick: function () { duplicatePlan(p); } },
         { icon: "share", text: t("export"), onClick: function () { exportDialog(p); } },
         { icon: "move", text: t3("moveToFolder"), onClick: function () { moveMenu(el, p); } },
         { icon: "archive", text: t("archiveAction"), onClick: function () { replacePlan(p.id, function (x) { x.archived = true; return x; }); toast(t("archived")); render(); } },
@@ -1874,6 +2034,7 @@
 
   // --- Start ------------------------------------------------------------------------
   load();
+  if (data.subparts && pruneSubs()) save();
   lang = resolveLang();
   if (restoreRun()) { afterChange(); setTimeout(function () { toast(t("restoredRun")); }, 400); }
   render();
@@ -1883,5 +2044,6 @@
   }
   // For debugging in the console, and for the shared test cases (tools/vectors_web_test.js)
   window.SpeechSplitWeb = { data: data, E: E, ui: ui,
-    fn: { parseTime: parseTime, fmt: fmt, fmtDiff: fmtDiff, timeForInput: timeForInput, verdict: verdict, runDiff: runDiff, bufferUsed: bufferUsed, weekLabel: weekLabel } };
+    fn: { parseTime: parseTime, fmt: fmt, fmtDiff: fmtDiff, timeForInput: timeForInput, verdict: verdict, runDiff: runDiff, bufferUsed: bufferUsed, weekLabel: weekLabel,
+      parseClock: parseClock, startMeetingAt: startMeetingAt, duplicatePlan: duplicatePlan, deletePlan: deletePlan, saveEdit: saveEdit, scheduleDiff: function () { return lastSchedule; } } };
 })();

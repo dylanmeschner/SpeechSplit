@@ -73,11 +73,20 @@ class TimerEngine(private val clockMs: () -> Long) {
         return out
     }
 
-    /** How long until the next whole second ticks over, so the display can flip exactly on time. */
-    fun msToNextSecond(): Long = 1000 - (totalMs() % 1000)
+    /** The running total straight from the clock (not from the last tick). */
+    private fun totalMsAt(clock: Long): Long =
+        recordedMs.sum() + if (isRunning) (clock - runStartedAt).coerceAtLeast(0) else 0L
 
+    /** How long until the next whole second ticks over, so the display can flip exactly on time. */
+    fun msToNextSecond(): Long = 1000 - (totalMsAt(clockMs()) % 1000)
+
+    /**
+     * Called often while running. Every clock on screen shows whole seconds, so the screens are only
+     * told (through [now]) when the total passes a whole second: they redraw once a second, not on every call.
+     */
     fun tick() {
-        now = clockMs()
+        val t = clockMs()
+        if (!isRunning || totalMsAt(t) / 1000 != totalMs() / 1000) now = t
     }
 
     fun start(segments: Int) {
@@ -88,6 +97,45 @@ class TimerEngine(private val clockMs: () -> Long) {
         currentIndex = 0
         finishedAt = null
         resume()
+    }
+
+    /**
+     * Starts at segment [index] instead of the first, with the time of the segments before it
+     * already filled in ([before], one value per earlier segment). For joining a meeting midway.
+     */
+    fun startAt(segments: Int, index: Int, before: List<Long>) {
+        if (segments <= 0) return
+        isRunning = false
+        segmentCount = segments
+        val at = index.coerceIn(0, segments - 1)
+        recordedMs = List(segments) { i -> if (i < at) before.getOrElse(i) { 0L }.coerceAtLeast(0) else 0L }
+        currentIndex = at
+        finishedAt = null
+        resume()
+    }
+
+    /** Time per segment so far, the current segment's only up to the last pause (see [runningSinceMs]). */
+    val recorded: List<Long> get() = recordedMs
+
+    /** How long the current, unpaused stretch has run (0 when paused). */
+    fun runningSinceMs(): Long = if (isRunning) (clockMs() - runStartedAt).coerceAtLeast(0) else 0L
+
+    /**
+     * Puts back a run that was saved when the app closed. [runningForMs] is how long the current
+     * stretch had been running by now (null: it was paused).
+     */
+    fun restore(segments: Int, index: Int, recorded: List<Long>, runningForMs: Long?) {
+        if (segments <= 0 || index !in 0 until segments) return
+        segmentCount = segments
+        recordedMs = List(segments) { recorded.getOrElse(it) { 0L }.coerceAtLeast(0) }
+        currentIndex = index
+        finishedAt = null
+        isRunning = false
+        if (runningForMs != null) {
+            runStartedAt = clockMs() - runningForMs.coerceAtLeast(0)
+            now = clockMs()
+            isRunning = true
+        }
     }
 
     fun togglePause() = if (isRunning) pause() else resume()

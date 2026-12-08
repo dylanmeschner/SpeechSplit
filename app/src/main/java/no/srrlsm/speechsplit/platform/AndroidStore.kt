@@ -10,6 +10,7 @@ import no.srrlsm.speechsplit.core.Folder
 import no.srrlsm.speechsplit.core.MeetingKind
 import no.srrlsm.speechsplit.core.MeetingProgram
 import no.srrlsm.speechsplit.core.PracticeRun
+import no.srrlsm.speechsplit.core.SavedRun
 import no.srrlsm.speechsplit.core.SpeechPlan
 import no.srrlsm.speechsplit.core.SpeechSegment
 import no.srrlsm.speechsplit.core.SpeechFile
@@ -123,6 +124,10 @@ class AndroidStore(context: Context) : AppStore {
             runLive = getBoolean("runLive", false),
             meetingKind = JsonCodec.enumOrDefault(getString("meetingKind", null), MeetingKind.MIDWEEK),
             meetingLanguage = getString("meetingLanguage", "") ?: "",
+            midweekStart = JsonCodec.validStart(getInt("midweekStart", -1)),
+            midweekDay = JsonCodec.validDay(getInt("midweekDay", 2), 2),
+            weekendStart = JsonCodec.validStart(getInt("weekendStart", -1)),
+            weekendDay = JsonCodec.validDay(getInt("weekendDay", 7), 7),
         )
     }
 
@@ -147,7 +152,21 @@ class AndroidStore(context: Context) : AppStore {
             .putBoolean("runLive", settings.runLive)
             .putString("meetingKind", settings.meetingKind.name)
             .putString("meetingLanguage", settings.meetingLanguage)
+            .putInt("midweekStart", settings.midweekStart)
+            .putInt("midweekDay", settings.midweekDay)
+            .putInt("weekendStart", settings.weekendStart)
+            .putInt("weekendDay", settings.weekendDay)
             .apply()
+    }
+
+    // --- The run that was going when the app closed --------------------------------
+    override fun loadActiveRun(): SavedRun? = planPrefs.getString(KEY_ACTIVE_RUN, null)?.let { JsonCodec.savedRunFromJson(it) }
+
+    override fun saveActiveRun(run: SavedRun?) {
+        // commit(), not apply(): it must be on disk before Android may end the app
+        val e = planPrefs.edit()
+        if (run == null) e.remove(KEY_ACTIVE_RUN) else e.putString(KEY_ACTIVE_RUN, JsonCodec.savedRunToJson(run))
+        e.commit()
     }
 
     private companion object {
@@ -155,5 +174,6 @@ class AndroidStore(context: Context) : AppStore {
         const val KEY_RUNS = "practice_runs"
         const val KEY_FOLDERS = "folders"
         const val KEY_SUBPARTS = "meeting_subparts"
+        const val KEY_ACTIVE_RUN = "active_run"
     }
 }

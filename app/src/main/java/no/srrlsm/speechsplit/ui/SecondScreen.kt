@@ -15,6 +15,7 @@ import androidx.compose.ui.unit.sp
 import no.srrlsm.speechsplit.core.AppController
 import no.srrlsm.speechsplit.core.ClockMode
 import no.srrlsm.speechsplit.core.formatDiff
+import no.srrlsm.speechsplit.core.Strings3
 import no.srrlsm.speechsplit.core.formatTime
 import no.srrlsm.speechsplit.core.timeStatus
 
@@ -69,5 +70,24 @@ fun SecondScreenClock(app: AppController) {
                 style = Tabular,
             )
         }
+        // A meeting: how it's doing against the plan (and the clock, when its start is set)
+        if (plan?.meeting != null) {
+            val diff = app.scheduleDiffSeconds()
+            FitText(
+                text = meetingStanding(diff, app.strings3),
+                maxSize = 64.sp,
+                minSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = if (diff > 0) LecternOver else LecternSub,
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
     }
+}
+
+/** "2:00 behind", "1:30 ahead" or "On time". */
+fun meetingStanding(diffSeconds: Int, s3: Strings3): String = when {
+    diffSeconds > 0 -> s3.meetingBehind(formatTime(diffSeconds))
+    diffSeconds < 0 -> s3.meetingAhead(formatTime(-diffSeconds))
+    else -> s3.meetingOnTime
 }

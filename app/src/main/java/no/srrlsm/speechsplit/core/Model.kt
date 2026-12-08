@@ -178,7 +178,38 @@ data class AppSettings(
     val meetingLanguage: String = "",
     /** Windows: show the part's name and a big clock on a second screen while the timer runs. */
     val secondScreen: Boolean = false,
+    /**
+     * When the meetings start: minutes after midnight (-1 = not set) and the weekday (1 = Monday ... 7 = Sunday).
+     * Meeting mode uses it to count down to the start and to show how the meeting is doing against the clock.
+     */
+    val midweekStart: Int = -1,
+    val midweekDay: Int = 2,
+    val weekendStart: Int = -1,
+    val weekendDay: Int = 7,
+) {
+    fun meetingStart(kind: MeetingKind): Int = if (kind == MeetingKind.WEEKEND) weekendStart else midweekStart
+    fun meetingDay(kind: MeetingKind): Int = if (kind == MeetingKind.WEEKEND) weekendDay else midweekDay
+}
+
+/**
+ * A run that was going when the app was closed, so it can carry on where it was.
+ * The times are wall-clock times, so they're still right after the device was restarted.
+ * @param plan the whole plan for a meeting or a quick timer; for a speech only its id is used.
+ * @param recordedMs time per segment so far (the current segment's time up to the last pause).
+ * @param runStartedEpochMs when the current, unpaused stretch began (0 when paused).
+ * @param lateSeconds a meeting started this much after its start time (negative: early).
+ */
+data class SavedRun(
+    val plan: SpeechPlan,
+    val quick: Boolean,
+    val index: Int,
+    val recordedMs: List<Long>,
+    val runStartedEpochMs: Long,
+    val lateSeconds: Int = 0,
 )
+
+/** A speech can be saved when it has at least one part, and every part has a time. */
+val SpeechPlan.canBeSaved: Boolean get() = segments.isNotEmpty() && segments.all { it.targetSeconds > 0 }
 
 val WarningOptions = listOf(0, 5, 10, 15, 20)
 val CelebrateOptions = listOf(-1, 0, 2, 5)

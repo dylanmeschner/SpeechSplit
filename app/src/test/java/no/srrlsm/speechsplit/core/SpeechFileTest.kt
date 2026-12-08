@@ -220,4 +220,27 @@ class PatchNotesLanguageTest {
         org.junit.Assert.assertEquals("New\n• Export files", plainReleaseNotes(notes, "fr"))
         org.junit.Assert.assertEquals("Old\n• note", plainReleaseNotes("### Old\n- note", "no"))
     }
+
+    @Test
+    fun aRunningMeetingIsSavedWithEverythingItNeeds() {
+        val plan = SpeechPlan(
+            id = MIDWEEK_MEETING_ID,
+            title = "Midweek",
+            segments = listOf(SpeechSegment("a", "Song", 300), SpeechSegment("b/1", "Intro", 60, group = "3. Talk")),
+            meeting = MeetingInfo(MeetingKind.MIDWEEK, 300, "2026-11-02", "ISAIAH 1"),
+        )
+        val run = SavedRun(plan, quick = false, index = 1, recordedMs = listOf(301_000L, 2_000L), runStartedEpochMs = 123L, lateSeconds = -40)
+        assertEquals(run, JsonCodec.savedRunFromJson(JsonCodec.savedRunToJson(run)))
+        assertNull(JsonCodec.savedRunFromJson("not json"))
+    }
+
+    @Test
+    fun meetingStartsAreKeptInTheSettings() {
+        val s = AppSettings(midweekStart = 18 * 60 + 30, midweekDay = 2, weekendStart = 11 * 60, weekendDay = 6)
+        assertEquals(s, JsonCodec.settingsFromJson(JsonCodec.settingsToJson(s)))
+        // Nonsense from a file falls back to "not set"
+        val bad = JsonCodec.settingsFromJson("""{"midweekStart": 5000, "weekendDay": 9}""")
+        assertEquals(-1, bad.midweekStart)
+        assertEquals(7, bad.weekendDay)
+    }
 }

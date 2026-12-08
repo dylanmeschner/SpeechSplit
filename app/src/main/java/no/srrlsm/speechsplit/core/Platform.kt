@@ -60,6 +60,10 @@ interface AppStore {
 
     /** True if settings were ever saved: the app was used before (so it's an update, not a first start). */
     fun hasSavedSettings(): Boolean = false
+
+    /** The run that was going when the app closed (null when none), and saving it (null clears it). */
+    fun loadActiveRun(): SavedRun? = null
+    fun saveActiveRun(run: SavedRun?) {}
 }
 
 /** What a .speechsplit file holds: one speech (maybe with its history), or a whole library backup. */
@@ -124,6 +128,17 @@ interface PlatformServices {
 
     /** Today's date on this device (local time zone), "2026-11-04". */
     fun localDateIso(epochMs: Long): String = isoDate(epochMs)
+
+    /** The moment it's [minuteOfDay] minutes after midnight on the same local day as [epochMs]. */
+    fun sameDayAt(epochMs: Long, minuteOfDay: Int): Long {
+        val cal = java.util.Calendar.getInstance()
+        cal.timeInMillis = epochMs
+        cal.set(java.util.Calendar.HOUR_OF_DAY, minuteOfDay / 60)
+        cal.set(java.util.Calendar.MINUTE, minuteOfDay % 60)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
 
     /** Two-letter language code of the device, e.g. "nb", "de", "en". */
     val systemLanguage: String

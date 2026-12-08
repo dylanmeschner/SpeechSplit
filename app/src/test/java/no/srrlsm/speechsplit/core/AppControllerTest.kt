@@ -22,6 +22,9 @@ class AppControllerTest {
         var folders = emptyList<Folder>()
         override fun loadFolders() = folders
         override fun saveFolders(folders: List<Folder>) { this.folders = folders }
+        var activeRun: SavedRun? = null
+        override fun loadActiveRun() = activeRun
+        override fun saveActiveRun(run: SavedRun?) { activeRun = run }
     }
 
     private class FakePlatform : PlatformServices {
@@ -196,7 +199,7 @@ class AppControllerTest {
     fun meetingRunCountsSpareTime() {
         val p = FakePlatform()
         val app = AppController(MemoryStore(), p, CoroutineScope(Job()))
-        app.setMeetingKind(MeetingKind.WEEKEND)
+        app.meetings.setKind(MeetingKind.WEEKEND)
         app.startMeeting()
         assertEquals(AppScreen.TIMER, app.currentScreen)
         for (secs in listOf(300, 1800, 300, 3600, 300)) { p.mono += secs * 1000L; app.nextSegment() }
@@ -255,10 +258,14 @@ class AppControllerTest {
         // Longer than the part: used as they are
         val long = expandSubparts(meeting) { if (it.id == talk.id) listOf(SpeechSegment("s1", "All", 31 * 60)) else emptyList() }
         assertEquals(meeting.totalPlannedSeconds + 60, long.totalPlannedSeconds)
-        assertEquals("weekend/we-talk", subpartsKey(meeting.meeting, "we-talk"))
+        // Kept per week, for both meetings
+        assertEquals("2026-11-02/we-talk", subpartsKey(weekendMeeting(EnglishStrings3, "W", "2026-11-02").meeting, "we-talk"))
         assertEquals("2026-11-02/mw-p1", subpartsKey(MeetingInfo(MeetingKind.MIDWEEK, 300, "2026-11-02"), "mw-p1"))
-        val kept = pruneSubparts(mapOf("2026-08-03/mw-p1" to subs, "2026-11-02/mw-p1" to subs, "weekend/we-talk" to subs, "2026-11-09/mw-p2" to emptyList()), "2026-09-07")
-        assertEquals(setOf("2026-11-02/mw-p1", "weekend/we-talk"), kept.keys)
+        val kept = pruneSubparts(mapOf("2026-08-03/mw-p1" to subs, "2026-11-02/mw-p1" to subs, "2026-11-09/mw-p2" to emptyList()), "2026-09-07", "2026-11-09")
+        assertEquals(setOf("2026-11-02/mw-p1"), kept.keys)
+        // 3.1 kept the weekend meeting's for every week: they move to this week, unless it has its own
+        val moved = pruneSubparts(mapOf("weekend/we-talk" to subs, "weekend/we-wt" to subs, "2026-11-09/we-wt" to emptyList<SpeechSegment>() + subs.take(1)), "2026-09-07", "2026-11-09")
+        assertEquals(mapOf("2026-11-09/we-talk" to subs, "2026-11-09/we-wt" to subs.take(1)), moved)
     }
 
     @Test
@@ -267,20 +274,20 @@ class AppControllerTest {
         val speech = SpeechPlan(title = "My talk", segments = listOf(
             SpeechSegment(title = "Intro", targetSeconds = 300), SpeechSegment(title = "Main", targetSeconds = 1200)))
         val app = AppController(MemoryStore(listOf(speech)), p, CoroutineScope(Job()))
-        app.setMeetingKind(MeetingKind.WEEKEND)
-        val meeting = app.chosenMeeting()!!
+        app.meetings.setKind(MeetingKind.WEEKEND)
+        val meeting = app.meetings.chosen()!!
         val talk = meeting.segments[1]
-        app.subpartsFromSpeech(meeting, talk, app.speechPlans.first())
-        app.addSubpart(meeting, talk)                                  // gets the 5 minutes that are left
-        assertEquals(listOf(300, 1200, 300), app.subpartsOf(meeting, talk).map { it.targetSeconds })
-        app.removeSubpart(meeting, talk, app.subpartsOf(meeting, talk).last().id)
+        app.meetings.subpartsFromSpeech(meeting, talk, app.speechPlans.first())
+        app.meetings.addSubpart(meeting, talk)                                  // gets the 5 minutes that are left
+        assertEquals(listOf(300, 1200, 300), app.meetings.subpartsOf(meeting, talk).map { it.targetSeconds })
+        app.meetings.removeSubpart(meeting, talk, app.meetings.subpartsOf(meeting, talk).last().id)
         app.startMeeting()
         assertEquals(listOf("Intro", "Main"), app.activePlan!!.segments.subList(1, 3).map { it.title })
         assertEquals(1500, app.activePlan!!.segments[2].targetSeconds) // 20 min + the 5 that were left
         assertEquals(6, app.engine.segmentCount)
         app.stopTimer()
-        app.setSubparts(meeting, talk, emptyList())
-        assertTrue(app.meetingSubparts.isEmpty())
+        app.meetings.setSubparts(meeting, talk, emptyList())
+        assertTrue(app.meetings.subparts.isEmpty())
     }
 
     @Test
@@ -357,5 +364,100 @@ class AppControllerTest {
         assertEquals("A B C.speechsplit", speechFileName("A/B:C?"))
         assertEquals("Speech.speechsplit", speechFileName("  ...  "))
         assertEquals("Tale for Ørjan.speechsplit", speechFileName("Tale for Ørjan"))
+    }
+
+    // --- 3.2 -------------------------------------------------------------------------
+
+    @Test
+    fun weekdaysAndClockTimes() {
+        assertEquals(2, weekdayOf("2026-12-08"))  // a Tuesday
+        assertEquals(7, weekdayOf("2026-12-13"))  // a Sunday
+        assertEquals(18 * 60 + 30, parseClockInput("18:30"))
+        assertEquals(18 * 60 + 30, parseClockInput("18.30"))
+        assertEquals(18 * 60 + 30, parseClockInput("1830"))
+        assertEquals(9 * 60 + 5, parseClockInput("9.05"))
+        assertEquals(19 * 60, parseClockInput("19"))
+        assertEquals(-1, parseClockInput("25:00"))
+        assertEquals(-1, parseClockInput("abc"))
+        assertEquals("09:05", formatClockMinutes(9 * 60 + 5))
+    }
+
+    @Test
+    fun aCopyComesRightAfterTheSpeech() {
+        val store = MemoryStore(listOf(plan("A"), plan("B")))
+        val app = AppController(store, FakePlatform(), CoroutineScope(Job()))
+        val a = app.speechPlans.first { it.title == "A" }
+        app.duplicatePlan(a)
+        assertEquals(listOf("A", "A (copy)", "B"), store.plans.map { it.title })
+        val copy = app.speechPlans[1]
+        assertTrue(copy.id != a.id && copy.segments[0].id != a.segments[0].id)
+        assertEquals(a.segments.map { it.title to it.targetSeconds }, copy.segments.map { it.title to it.targetSeconds })
+    }
+
+    @Test
+    fun deletingTheOpenSpeechClosesIt() {
+        val app = AppController(MemoryStore(listOf(plan("A"))), FakePlatform(), CoroutineScope(Job()))
+        val a = app.speechPlans.first()
+        app.openPlan(a)
+        app.deletePlan(a)
+        assertEquals(AppScreen.LIBRARY, app.currentScreen)
+        assertEquals(null, app.activePlan)
+    }
+
+    @Test
+    fun aPartWithNoTimeCantBeSaved() {
+        val app = AppController(MemoryStore(), FakePlatform(), CoroutineScope(Job()))
+        app.createNewPlan()
+        app.updateActivePlan { it.copy(segments = it.segments.map { s -> s.copy(targetSeconds = 0) }) }
+        app.saveActivePlan()
+        assertEquals(AppScreen.EDIT, app.currentScreen)
+        assertTrue(app.speechPlans.isEmpty())
+        assertEquals(app.strings3.partNeedsTime, app.message)
+    }
+
+    @Test
+    fun aRunningSpeechCarriesOnAfterTheAppIsClosed() {
+        val store = MemoryStore(listOf(SpeechPlan(title = "A", segments = listOf(SpeechSegment(title = "1", targetSeconds = 60), SpeechSegment(title = "2", targetSeconds = 60)))))
+        val p = FakePlatform()
+        val app = AppController(store, p, CoroutineScope(Job()))
+        app.openPlan(app.speechPlans.first())
+        app.startTimer()
+        p.mono += 70_000; p.wall += 70_000
+        app.nextSegment()
+        p.mono += 5_000; p.wall += 5_000
+        assertTrue(store.activeRun != null)
+        app.dispose()
+        // The app is gone for 20 s; the device's monotonic clock starts over (a restart)
+        p.wall += 20_000; p.mono = 0
+        val again = AppController(store, p, CoroutineScope(Job()))
+        assertEquals(AppScreen.TIMER, again.currentScreen)
+        assertEquals(1, again.engine.currentIndex)
+        assertTrue(again.engine.isRunning)
+        again.engine.tick()
+        assertEquals(70, again.engine.elapsedSeconds(0))
+        assertEquals(25, again.engine.elapsedSeconds(1))
+        again.stopTimer()
+        assertEquals(null, store.activeRun)
+    }
+
+    @Test
+    fun joiningAMeetingMidwayCountsAgainstTheClock() {
+        val store = MemoryStore()
+        store.settings = store.settings.copy(meetingKind = MeetingKind.WEEKEND, weekendStart = 10 * 60)
+        val p = FakePlatform()
+        p.wall = p.sameDayAt(1_765_000_000_000L, 10 * 60 + 40) // 10:40
+        val app = AppController(store, p, CoroutineScope(Job()))
+        // Song (5), talk (30), song (5)...: the second song was planned for 10:35
+        app.startMeetingAt(2)
+        assertEquals(2, app.engine.currentIndex)
+        assertEquals(5 * 60, app.meetingLateSeconds)
+        assertEquals(5 * 60, app.scheduleDiffSeconds())
+        // The parts before it count as done on time
+        assertEquals(listOf(5 * 60, 30 * 60), app.engine.allElapsedSeconds().take(2))
+        // Without a start time: no clock, just the plan
+        app.stopTimer()
+        app.updateSettings { it.copy(weekendStart = -1) }
+        app.startMeetingAt(2)
+        assertEquals(0, app.scheduleDiffSeconds())
     }
 }

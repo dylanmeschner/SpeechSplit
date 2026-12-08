@@ -9,6 +9,7 @@ import no.srrlsm.speechsplit.core.PlatformServices
 import no.srrlsm.speechsplit.core.ReleaseInfo
 import no.srrlsm.speechsplit.jvm.UpdateClient
 import no.srrlsm.speechsplit.core.PracticeRun
+import no.srrlsm.speechsplit.core.SavedRun
 import no.srrlsm.speechsplit.core.SpeechPlan
 import no.srrlsm.speechsplit.core.SpeechSegment
 import no.srrlsm.speechsplit.core.SpeechFile
@@ -62,6 +63,17 @@ class DesktopStore(private val dir: File = appDataDir()) : AppStore {
         read(subpartsFile)?.let { JsonCodec.subpartsFromJson(it) } ?: emptyMap()
     override fun saveMeetingSubparts(subparts: Map<String, List<SpeechSegment>>) = write(subpartsFile, JsonCodec.subpartsToJson(subparts))
     override fun hasSavedSettings(): Boolean = settingsFile.exists()
+
+    private val activeRunFile = File(dir, "active-run.json")
+    override fun loadActiveRun(): SavedRun? = read(activeRunFile)?.let { JsonCodec.savedRunFromJson(it) }
+    override fun saveActiveRun(run: SavedRun?) {
+        if (run != null) write(activeRunFile, JsonCodec.savedRunToJson(run))
+        else {
+            pending.remove(activeRunFile)
+            runCatching { writer.execute { runCatching { activeRunFile.delete() } } }
+                .onFailure { runCatching { activeRunFile.delete() } } // closing: right away
+        }
+    }
 
     override fun loadPlans(): List<SpeechPlan> =
         read(plansFile)?.let { runCatching { JsonCodec.plansFromJson(it).first }.getOrNull() } ?: emptyList()

@@ -10,7 +10,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -55,21 +60,26 @@ fun SpeechSplitApp(app: AppController) {
             LocalStrings3 provides app.strings3,
             LocalSettings provides app.settings,
         ) {
-            // Keeps content clear of the status bar, nav bar, camera cutout and keyboard
-            BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
+            // Keeps content clear of the status bar, nav bar and camera cutout. The keyboard is left out
+            // here on purpose: the layout is picked from the size WITHOUT the keyboard. Before, opening the
+            // keyboard on a tablet in landscape made the window too short for the wide layout, the screen
+            // was rebuilt, the text field lost focus and the keyboard closed again at once.
+            BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
                 // PC windows and tablets in landscape: list on the left, the speech on the right.
                 // The timer always gets the whole window.
                 val wide = maxWidth >= WideLayoutMinWidth && maxHeight >= 460.dp
                 CompositionLocalProvider(LocalWideLayout provides wide) {
-                    if (wide && app.currentScreen != AppScreen.TIMER) {
-                        WideLayout(app)
-                    } else {
-                        when (app.currentScreen) {
-                            AppScreen.LIBRARY, AppScreen.ARCHIVE, AppScreen.SETTINGS, AppScreen.MEETING -> HomeTabs(app)
-                            AppScreen.EDIT -> EditScreen(app)
-                            AppScreen.READY -> ReadyScreen(app)
-                            AppScreen.TIMER -> TimerScreen(app)
-                            AppScreen.HISTORY -> HistoryScreen(app)
+                    Box(Modifier.fillMaxSize().imePadding()) {
+                        if (wide && app.currentScreen != AppScreen.TIMER) {
+                            WideLayout(app)
+                        } else {
+                            when (app.currentScreen) {
+                                AppScreen.LIBRARY, AppScreen.ARCHIVE, AppScreen.SETTINGS, AppScreen.MEETING -> HomeTabs(app)
+                                AppScreen.EDIT -> EditScreen(app)
+                                AppScreen.READY -> ReadyScreen(app)
+                                AppScreen.TIMER -> TimerScreen(app)
+                                AppScreen.HISTORY -> HistoryScreen(app)
+                            }
                         }
                     }
                 }

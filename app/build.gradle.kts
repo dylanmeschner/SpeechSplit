@@ -17,7 +17,7 @@ android {
         applicationId = "no.srrlsm.speechtimer"
         minSdk = 24
         targetSdk = 37
-        versionCode = 7
+        versionCode = 8
         versionName = appVersion
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
