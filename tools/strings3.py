@@ -240,18 +240,18 @@ S = {
     },
     "whatsNewTitle": {"en": "New in version {0}", "no": "Nytt i versjon {0}", "de": "Neu in Version {0}"},
     "whatsNewItems": {
-        "en": "Sub-parts in meeting mode: tap a part to split it up, or bring in one of your own speeches, so you can chair the meeting and give your talk at the same time.\n"
-              "Spare time (buffer) for a speech: set it when you edit the speech.\n"
-              "The program language in meeting mode is now a button at the top.\n"
-              "Windows: a big clock on a second screen while this window stays as usual.",
-        "no": "Underdeler i møtemodus: trykk på en del for å dele den opp, eller hent inn en av dine egne taler, så du kan lede møtet og holde talen din samtidig.\n"
-              "Reservetid (buffer) for en tale: du setter den når du redigerer talen.\n"
-              "Språket for programmet i møtemodus er nå en knapp øverst.\n"
-              "Windows: stor klokke på en ekstra skjerm, mens dette vinduet er som vanlig.",
-        "de": "Unterteile im Versammlungsmodus: Tippe auf einen Teil, um ihn aufzuteilen, oder hole eine deiner eigenen Reden dazu. So kannst du die Versammlung leiten und zugleich deine Aufgabe halten.\n"
-              "Reservezeit (Puffer) für eine Rede: Du stellst sie beim Bearbeiten der Rede ein.\n"
-              "Die Sprache des Programms im Versammlungsmodus ist jetzt ein Knopf oben.\n"
-              "Windows: eine große Uhr auf einem zweiten Bildschirm, während dieses Fenster wie gewohnt bleibt.",
+        "en": "Meeting start in Settings: meeting mode counts down to the start and shows how the meeting is doing against the clock.\n"
+              "Start from a part: joined late or restarted? Pick the part you're at and it carries on from there.\n"
+              "A speech or meeting that's running carries on if the app is closed.\n"
+              "Make a copy of a speech, and fixes for the keyboard on tablets in landscape.",
+        "no": "Møtestart i Innstillinger: møtemodus teller ned til start og viser hvordan møtet ligger an mot klokka.\n"
+              "Start fra en del: kom du sent, eller måtte starte på nytt? Velg delen dere er på, så fortsetter det derfra.\n"
+              "En tale eller et møte som går, fortsetter selv om appen lukkes.\n"
+              "Lag kopi av en tale, og retting av tastaturet på brett liggende.",
+        "de": "Versammlungsbeginn in den Einstellungen: Der Versammlungsmodus zählt bis zum Beginn herunter und zeigt, wie die Versammlung zur Uhrzeit liegt.\n"
+              "Ab einem Teil starten: später dazugekommen oder neu gestartet? Wähle den Teil, bei dem ihr seid, und es geht dort weiter.\n"
+              "Eine laufende Rede oder Versammlung macht weiter, auch wenn die App geschlossen wird.\n"
+              "Kopie einer Rede erstellen, und die Tastatur auf Tablets im Querformat ist behoben.",
     },
     "allPatchNotes": {"en": "All patch notes", "no": "Alle patch notes", "de": "Alle Versionshinweise"},
     "ok": {"en": "OK", "no": "OK", "de": "OK"},

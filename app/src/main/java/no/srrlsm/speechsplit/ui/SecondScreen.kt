@@ -71,7 +71,7 @@ fun SecondScreenClock(app: AppController) {
             )
         }
         // A meeting: how it's doing against the plan (and the clock, when its start is set)
-        if (plan.meeting != null) {
+        if (plan?.meeting != null) {
             val diff = app.scheduleDiffSeconds()
             FitText(
                 text = meetingStanding(diff, app.strings3),
