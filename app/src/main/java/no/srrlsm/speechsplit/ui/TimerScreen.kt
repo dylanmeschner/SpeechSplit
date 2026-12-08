@@ -69,11 +69,10 @@ fun TimerScreen(app: AppController) {
     // pastBanked < 0: ahead of plan (time saved). pastBanked > 0: behind (time lost).
     val elapsed = engine.allElapsedSeconds()
     val totalElapsed = engine.totalElapsedSeconds()
-    val pastBanked = (0 until index.coerceAtMost(segments.size)).sumOf { elapsed[it] - segments[it].targetSeconds }
-    val segmentDiff = current?.let { elapsed[index] - it.targetSeconds } ?: 0
+    // While running: only counts the current segment once it runs over ("where am I vs. the schedule now").
+    // A meeting also counts a late start (see AppController.meetingLateSeconds).
+    val scheduleDiff = app.scheduleDiffSeconds()
     val finalDiff = app.finalDiffSeconds(plan)
-    // While running: only counts the current segment once it runs over ("where am I vs. the schedule now")
-    val scheduleDiff = if (finished) finalDiff else pastBanked + segmentDiff.coerceAtLeast(0)
 
     // --- Screen-edge flash. The app logic decides when (once per segment and level);
     // the flash runs in its own scope so tapping NEXT can't cut it off half-way.

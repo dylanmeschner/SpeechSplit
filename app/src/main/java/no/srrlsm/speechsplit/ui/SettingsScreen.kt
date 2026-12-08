@@ -1,6 +1,8 @@
 package no.srrlsm.speechsplit.ui
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
@@ -10,12 +12,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import no.srrlsm.speechsplit.core.AppController
 import no.srrlsm.speechsplit.core.AppLanguage
 import no.srrlsm.speechsplit.core.CelebrateOptions
 import no.srrlsm.speechsplit.core.ClockMode
+import no.srrlsm.speechsplit.core.MeetingKind
+import no.srrlsm.speechsplit.core.formatClockMinutes
+import no.srrlsm.speechsplit.core.parseClockInput
 import no.srrlsm.speechsplit.core.ThemeMode
 import no.srrlsm.speechsplit.core.WarningOptions
 import no.srrlsm.speechsplit.core.languageName
@@ -119,6 +125,31 @@ fun SettingsScreen(app: AppController) {
                     app.updateSettings { it.copy(secondScreen = v) }
                 }
             }
+        }
+
+        // When the meetings start: for the countdown and "ahead/behind" against the clock in meeting mode
+        val s3m = LocalStrings3.current
+        var editingStart by remember { mutableStateOf<MeetingKind?>(null) }
+        SettingsSection(s3m.meetingStartTitle) {
+            Text(s3m.meetingStartDesc, fontSize = 13.sp, color = AppTheme.colors.textSub, modifier = Modifier.padding(bottom = 6.dp))
+            MeetingStartRow(s3m.meetingMidweek, settings.midweekStart, settings.midweekDay) { editingStart = MeetingKind.MIDWEEK }
+            HorizontalDivider()
+            MeetingStartRow(s3m.meetingWeekend, settings.weekendStart, settings.weekendDay) { editingStart = MeetingKind.WEEKEND }
+        }
+        editingStart?.let { kind ->
+            MeetingStartDialog(
+                kind = kind,
+                start = settings.meetingStart(kind),
+                day = settings.meetingDay(kind),
+                onDone = { minutes, day ->
+                    editingStart = null
+                    app.updateSettings {
+                        if (kind == MeetingKind.WEEKEND) it.copy(weekendStart = minutes, weekendDay = day)
+                        else it.copy(midweekStart = minutes, midweekDay = day)
+                    }
+                },
+                onCancel = { editingStart = null },
+            )
         }
 
         SettingsSection(s.sectionAlerts) {
@@ -261,4 +292,70 @@ fun SwitchSetting(
         // The whole row is the touch target, so the switch itself only displays the state
         Switch(checked = checked, onCheckedChange = null, enabled = enabled)
     }
+}
+
+/** One meeting's start in Settings: "Midweek · Tuesday 18:30", tap to change. */
+@Composable
+private fun MeetingStartRow(label: String, start: Int, day: Int, onClick: () -> Unit) {
+    val s3 = LocalStrings3.current
+    val c = AppTheme.colors
+    val days = s3.weekdays.split(",")
+    Row(
+        Modifier.fillMaxWidth().clickable(onClick = onClick).padding(vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f))
+        Text(
+            if (start < 0) s3.meetingStartNotSet else "${days.getOrElse(day - 1) { "" }} ${formatClockMinutes(start)}",
+            color = if (start < 0) c.textSub else c.textMain,
+            fontWeight = if (start < 0) FontWeight.Normal else FontWeight.Bold,
+            style = Tabular,
+        )
+    }
+}
+
+/** Weekday and time of a meeting's start. "Remove" turns it off. */
+@Composable
+private fun MeetingStartDialog(kind: MeetingKind, start: Int, day: Int, onDone: (Int, Int) -> Unit, onCancel: () -> Unit) {
+    val s = LocalStrings.current
+    val s3 = LocalStrings3.current
+    val c = AppTheme.colors
+    val days = s3.weekdays.split(",")
+    var pickedDay by remember { mutableIntStateOf(day) }
+    var text by remember { mutableStateOf(if (start >= 0) formatClockMinutes(start) else "") }
+    val minutes = parseClockInput(text)
+    AlertDialog(
+        onDismissRequest = onCancel,
+        title = { ClosableTitle(if (kind == MeetingKind.WEEKEND) s3.meetingWeekend else s3.meetingMidweek, onCancel) },
+        text = {
+            Column {
+                ChoiceChips(
+                    options = (1..7).toList(),
+                    selected = pickedDay,
+                    label = { days.getOrElse(it - 1) { "" } },
+                    onSelect = { pickedDay = it },
+                )
+                Spacer(Modifier.height(14.dp))
+                OutlinedTextField(
+                    value = text,
+                    onValueChange = { text = it.take(5) },
+                    label = { Text(s3.meetingStartTime) },
+                    singleLine = true,
+                    isError = text.isNotBlank() && minutes < 0,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            Button(onClick = { onDone(minutes, pickedDay) }, enabled = minutes >= 0) { Text(s3.ok) }
+        },
+        dismissButton = {
+            if (start >= 0) {
+                TextButton(onClick = { onDone(-1, pickedDay) }) { Text(s3.meetingStartClear, color = c.textMain) }
+            } else {
+                TextButton(onClick = onCancel) { Text(s.cancel, color = c.textMain) }
+            }
+        },
+    )
 }

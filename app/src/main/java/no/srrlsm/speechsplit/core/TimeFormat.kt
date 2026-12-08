@@ -32,3 +32,21 @@ fun formatTimeForInput(seconds: Int): String {
 
 /** Rounds to the nearest 5 seconds, for suggested times that are easy to type in. */
 fun roundTo5(seconds: Int): Int = ((seconds + 2) / 5) * 5
+
+/** A time of day for showing: 1110 minutes -> "18:30". */
+fun formatClockMinutes(minuteOfDay: Int): String =
+    (minuteOfDay / 60).toString().padStart(2, '0') + ":" + (minuteOfDay % 60).toString().padStart(2, '0')
+
+/** "18:30", "18.30", "18,30", "1830" and "18" -> minutes after midnight. -1 if it isn't a time of day. */
+fun parseClockInput(input: String): Int {
+    val t = input.trim().replace(",", ":").replace(".", ":")
+    if (t.isEmpty()) return -1
+    val (h, m) = when {
+        ":" in t -> t.substringBefore(':').toIntOrNull() to t.substringAfter(':').toIntOrNull()
+        t.length <= 2 -> t.toIntOrNull() to 0
+        t.length in 3..4 -> t.dropLast(2).toIntOrNull() to t.takeLast(2).toIntOrNull()
+        else -> null to null
+    }
+    if (h == null || m == null || h !in 0..23 || m !in 0..59) return -1
+    return h * 60 + m
+}

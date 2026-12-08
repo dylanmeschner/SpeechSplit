@@ -278,6 +278,51 @@ S = {
         "no": "Tips: du kan også dra en .speechsplit-fil rett inn i appen.",
         "de": "Tipp: Du kannst eine .speechsplit-Datei auch direkt in die App ziehen.",
     },
+    # --- 3.2: meeting start, carrying on, copies, checks ---------------------------
+    "meetingStartTitle": {"en": "Meeting start", "no": "Møtestart", "de": "Versammlungsbeginn"},
+    "meetingStartDesc": {
+        "en": "Meeting mode counts down to the start and shows how the meeting is doing against the clock, also if you start from a part in the middle.",
+        "no": "Møtemodus teller ned til start og viser hvordan møtet ligger an mot klokka, også om du starter fra en del midt i.",
+        "de": "Der Versammlungsmodus zählt bis zum Beginn herunter und zeigt, wie die Versammlung zur Uhrzeit liegt, auch wenn du ab einem Teil mittendrin startest.",
+    },
+    "meetingStartNotSet": {"en": "Not set", "no": "Ikke satt", "de": "Nicht festgelegt"},
+    "meetingStartClear": {"en": "Remove", "no": "Fjern", "de": "Entfernen"},
+    "meetingStartTime": {"en": "Time (for example 18:30)", "no": "Klokkeslett (for eksempel 18:30)", "de": "Uhrzeit (zum Beispiel 18:30)"},
+    "weekdays": {
+        "en": "Monday,Tuesday,Wednesday,Thursday,Friday,Saturday,Sunday",
+        "no": "mandag,tirsdag,onsdag,torsdag,fredag,lørdag,søndag",
+        "de": "Montag,Dienstag,Mittwoch,Donnerstag,Freitag,Samstag,Sonntag",
+    },
+    "meetingStartsAt": {"en": "Starts at {0}", "no": "Starter kl. {0}", "de": "Beginnt um {0}"},
+    "meetingStartsIn": {"en": "Starts in {0}", "no": "Starter om {0}", "de": "Beginnt in {0}"},
+    "meetingJoin": {"en": "Start from a part", "no": "Start fra en del", "de": "Ab einem Teil starten"},
+    "meetingJoinHint": {
+        "en": "Pick the part you're at. It starts now, and the parts before it count as done on time.",
+        "no": "Velg delen dere er på. Den starter nå, og delene før regnes som ferdige på tiden.",
+        "de": "Wähle den Teil, bei dem ihr seid. Er startet jetzt, und die Teile davor zählen als pünktlich erledigt.",
+    },
+    "meetingJoinClock": {
+        "en": "With the meeting start set in Settings, you'll see at once how far ahead or behind the meeting is.",
+        "no": "Med møtestart satt i Innstillinger ser du med en gang hvor mye møtet ligger foran eller bak.",
+        "de": "Ist der Versammlungsbeginn in den Einstellungen festgelegt, siehst du sofort, wie weit die Versammlung voraus oder hinterher ist.",
+    },
+    "meetingAhead": {"en": "{0} ahead", "no": "{0} foran", "de": "{0} voraus"},
+    "meetingBehind": {"en": "{0} behind", "no": "{0} bak", "de": "{0} hinterher"},
+    "meetingOnTime": {"en": "On time", "no": "I rute", "de": "Im Plan"},
+    "runRestored": {
+        "en": "Carried on where you were",
+        "no": "Fortsatte der du var",
+        "de": "Dort weitergemacht, wo du warst",
+    },
+    "duplicate": {"en": "Make a copy", "no": "Lag kopi", "de": "Kopie erstellen"},
+    "copyOf": {"en": "{0} (copy)", "no": "{0} (kopi)", "de": "{0} (Kopie)"},
+    "copyMade": {"en": "Copy made", "no": "Kopi laget", "de": "Kopie erstellt"},
+    "speechNeedsParts": {"en": "Add at least one part first.", "no": "Legg til minst én del først.", "de": "Füge zuerst mindestens einen Teil hinzu."},
+    "partNeedsTime": {
+        "en": "Every part needs a time longer than 0:00.",
+        "no": "Hver del må ha en tid over 0:00.",
+        "de": "Jeder Teil braucht eine Zeit über 0:00.",
+    },
 }
 
 LANGS = ["en", "no", "de"]

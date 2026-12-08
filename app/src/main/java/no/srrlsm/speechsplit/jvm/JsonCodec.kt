@@ -5,12 +5,14 @@ import no.srrlsm.speechsplit.core.AppSettings
 import no.srrlsm.speechsplit.core.CelebrateOptions
 import no.srrlsm.speechsplit.core.ClockMode
 import no.srrlsm.speechsplit.core.Folder
+import no.srrlsm.speechsplit.core.MeetingInfo
 import no.srrlsm.speechsplit.core.MeetingKind
 import no.srrlsm.speechsplit.core.MeetingPart
 import no.srrlsm.speechsplit.core.MeetingProgram
 import no.srrlsm.speechsplit.core.MeetingWeek
 import no.srrlsm.speechsplit.core.PracticeRun
 import no.srrlsm.speechsplit.core.RunSegment
+import no.srrlsm.speechsplit.core.SavedRun
 import no.srrlsm.speechsplit.core.SpeechPlan
 import no.srrlsm.speechsplit.core.SpeechSegment
 import no.srrlsm.speechsplit.core.SpeechFile
@@ -232,6 +234,10 @@ object JsonCodec {
         .put("meetingKind", s.meetingKind.name)
         .put("meetingLanguage", s.meetingLanguage)
         .put("secondScreen", s.secondScreen)
+        .put("midweekStart", s.midweekStart)
+        .put("midweekDay", s.midweekDay)
+        .put("weekendStart", s.weekendStart)
+        .put("weekendDay", s.weekendDay)
         .toString(2)
 
     fun settingsFromJson(text: String): AppSettings {
@@ -258,8 +264,57 @@ object JsonCodec {
             meetingKind = enumOrDefault(o.optString("meetingKind"), d.meetingKind),
             meetingLanguage = o.optString("meetingLanguage", d.meetingLanguage),
             secondScreen = o.optBoolean("secondScreen", d.secondScreen),
+            midweekStart = validStart(o.optInt("midweekStart", d.midweekStart)),
+            midweekDay = validDay(o.optInt("midweekDay", d.midweekDay), d.midweekDay),
+            weekendStart = validStart(o.optInt("weekendStart", d.weekendStart)),
+            weekendDay = validDay(o.optInt("weekendDay", d.weekendDay), d.weekendDay),
         )
     }
+
+    /** A meeting start: minutes after midnight, or -1 for not set. */
+    fun validStart(minutes: Int): Int = if (minutes in 0 until 24 * 60) minutes else -1
+
+    /** A weekday, 1 = Monday ... 7 = Sunday. */
+    fun validDay(day: Int, default: Int): Int = if (day in 1..7) day else default
+
+    // --- The run that was going when the app closed ------------------------------
+    fun savedRunToJson(run: SavedRun): String {
+        val plan = planToJson(run.plan, includeIds = true)
+        // A meeting's plan isn't saved anywhere else: keep the sub-part groups and the meeting itself
+        val segs = plan.getJSONArray("segments")
+        run.plan.segments.forEachIndexed { i, seg -> if (seg.group.isNotBlank()) segs.getJSONObject(i).put("group", seg.group) }
+        run.plan.meeting?.let { m ->
+            plan.put("meeting", JSONObject().put("kind", m.kind.name).put("buffer", m.bufferSeconds).put("week", m.week).put("reading", m.reading))
+        }
+        return JSONObject()
+            .put("plan", plan)
+            .put("quick", run.quick)
+            .put("index", run.index)
+            .put("recorded", JSONArray().apply { run.recordedMs.forEach { put(it) } })
+            .put("runStartedAt", run.runStartedEpochMs)
+            .put("late", run.lateSeconds)
+            .toString()
+    }
+
+    fun savedRunFromJson(text: String): SavedRun? = runCatching {
+        val o = JSONObject(text)
+        val p = o.getJSONObject("plan")
+        val base = planFromJson(p, "") ?: return null
+        val segArray = p.getJSONArray("segments")
+        val segments = base.segments.mapIndexed { i, seg -> seg.copy(group = segArray.getJSONObject(i).optString("group")) }
+        val meeting = p.optJSONObject("meeting")?.let { m ->
+            MeetingInfo(enumOrDefault(m.optString("kind"), MeetingKind.MIDWEEK), m.optInt("buffer", 0), m.optString("week"), m.optString("reading"))
+        }
+        val rec = o.getJSONArray("recorded")
+        SavedRun(
+            plan = base.copy(segments = segments, meeting = meeting),
+            quick = o.optBoolean("quick", false),
+            index = o.getInt("index"),
+            recordedMs = (0 until rec.length()).map { rec.getLong(it) },
+            runStartedEpochMs = o.optLong("runStartedAt", 0L),
+            lateSeconds = o.optInt("late", 0),
+        )
+    }.getOrNull()
 
     // --- Folders ------------------------------------------------------------------
     fun foldersToJsonArray(folders: List<Folder>): JSONArray = JSONArray().apply {

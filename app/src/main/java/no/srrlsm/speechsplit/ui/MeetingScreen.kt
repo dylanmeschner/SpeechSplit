@@ -61,6 +61,16 @@ fun MeetingScreen(app: AppController) {
     // The part that's folded out (one at a time), and the part "From a speech" is picking for
     var expandedId by remember { mutableStateOf<String?>(null) }
     var pickFor by remember { mutableStateOf<SpeechSegment?>(null) }
+    // "Start from a part": the list of parts to pick from
+    var joining by remember { mutableStateOf(false) }
+    // Ticks once a second, for the countdown to the meeting start
+    var tick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            kotlinx.coroutines.delay(1000)
+            tick++
+        }
+    }
     AppBackHandler { app.backToLibrary() }
 
     Column(Modifier.fillMaxSize().padding(horizontal = 16.dp, vertical = 8.dp)) {
@@ -188,6 +198,20 @@ fun MeetingScreen(app: AppController) {
             Spacer(Modifier.height(16.dp))
         }
 
+        // On the meeting day, before the start: a countdown. The timer still starts when you press Start.
+        tick.let { }
+        val countdown = if (plan != null) app.meetingCountdownSeconds(kind) else null
+        if (countdown != null) {
+            Text(
+                s3.meetingStartsIn(formatTime(countdown)),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold,
+                color = c.adjusted,
+                style = Tabular,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            )
+        }
         Button(
             onClick = { app.startMeeting() },
             enabled = plan != null,
@@ -197,8 +221,55 @@ fun MeetingScreen(app: AppController) {
             Spacer(Modifier.width(8.dp))
             FitText(s3.meetingStart, maxSize = 18.sp, fontWeight = FontWeight.Medium)
         }
-        TextButton(onClick = { app.openMeetingHistory() }, modifier = Modifier.align(Alignment.CenterHorizontally)) {
-            Text(if (runs > 0) "${s.history} ($runs)" else s.history, color = c.textSub)
+        Row(Modifier.align(Alignment.CenterHorizontally), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { joining = true }, enabled = plan != null) {
+                Text(s3.meetingJoin, color = if (plan != null) c.textMain else c.textSub)
+            }
+            TextButton(onClick = { app.openMeetingHistory() }) {
+                Text(if (runs > 0) "${s.history} ($runs)" else s.history, color = c.textSub)
+            }
+        }
+    }
+
+    // "Start from a part": joining a meeting that's already going (or after the app was closed)
+    if (joining && plan != null) {
+        val running = app.meetings.chosenToRun()
+        if (running == null) {
+            joining = false
+        } else {
+            val clocks = app.meetingPlanClocks(running)
+            AlertDialog(
+                onDismissRequest = { joining = false },
+                title = { ClosableTitle(s3.meetingJoin) { joining = false } },
+                text = {
+                    Column(Modifier.heightIn(max = 480.dp).verticalScroll(rememberScrollState())) {
+                        Text(s3.meetingJoinHint, fontSize = 14.sp, color = c.textSub)
+                        if (clocks == null) Text(s3.meetingJoinClock, fontSize = 13.sp, color = c.textSub, modifier = Modifier.padding(top = 6.dp))
+                        Spacer(Modifier.height(10.dp))
+                        running.segments.forEachIndexed { i, seg ->
+                            Surface(
+                                onClick = {
+                                    joining = false
+                                    app.startMeetingAt(i)
+                                },
+                                color = c.surfaceHigh,
+                                shape = MaterialTheme.shapes.medium,
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+                            ) {
+                                Row(Modifier.padding(horizontal = 14.dp, vertical = 11.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    clocks?.getOrNull(i)?.let {
+                                        Text(it, color = c.textSub, style = Tabular, modifier = Modifier.padding(end = 12.dp))
+                                    }
+                                    Text(seg.fullTitle, fontWeight = FontWeight.Bold, maxLines = 2, modifier = Modifier.weight(1f))
+                                    Text(formatTime(seg.targetSeconds), color = c.textSub, style = Tabular, modifier = Modifier.padding(start = 8.dp))
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = { joining = false }) { Text(s.cancel, color = c.textMain) } },
+            )
         }
     }
 

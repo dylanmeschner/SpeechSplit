@@ -175,6 +175,11 @@ fun LibraryScreen(app: AppController) {
                                     onClick = { close(); app.guardEdits { app.editPlan(plan) } },
                                 )
                                 DropdownMenuItem(
+                                    text = { Text(s3.duplicate) },
+                                    leadingIcon = { Icon(Icons.Default.ContentCopy, null) },
+                                    onClick = { close(); app.duplicatePlan(plan) },
+                                )
+                                DropdownMenuItem(
                                     text = { Text(s.export) },
                                     leadingIcon = { Icon(Icons.Default.Share, null) },
                                     onClick = { close(); startExport(app, plan, ui) { planToExport = plan } },

@@ -355,6 +355,10 @@ class AppController(
 
     fun saveActivePlan() {
         val plan = activePlan ?: return
+        if (!plan.canBeSaved) {
+            message = if (plan.segments.isEmpty()) strings3.speechNeedsParts else strings3.partNeedsTime
+            return
+        }
         val cleaned = plan.copy(
             title = plan.title.trim().ifBlank { strings.untitledSpeech },
             createdAtEpochMs = plan.createdAtEpochMs.takeIf { it > 0 } ?: platform.epochMs(),
@@ -371,6 +375,28 @@ class AppController(
         speechPlans.removeAll { it.id == plan.id }
         store.savePlans(speechPlans)
         clearHistory(plan.id)
+        // Wide layout: the deleted speech may be open next to the list. Close it, so it can't be started.
+        if (activePlan?.id == plan.id && currentScreen in listOf(AppScreen.READY, AppScreen.HISTORY, AppScreen.EDIT)) {
+            editOriginal = null
+            backToLibrary()
+        }
+    }
+
+    /** A copy of a speech, right after it in the same folder: "Title (copy)". The history isn't copied. */
+    fun duplicatePlan(plan: SpeechPlan) {
+        val now = platform.epochMs()
+        val copy = plan.copy(
+            id = newId(),
+            title = strings3.copyOf(plan.title),
+            segments = plan.segments.map { it.copy(id = newId()) },
+            createdAtEpochMs = now,
+            lastUsedAtEpochMs = 0L,
+            archived = false,
+        )
+        val i = speechPlans.indexOfFirst { it.id == plan.id }
+        if (i >= 0) speechPlans.add(i + 1, copy) else speechPlans.add(copy)
+        store.savePlans(speechPlans)
+        message = strings3.copyMade
     }
 
     /** Hides a speech from the list. Its history is kept, and it can be restored from the archive. */
@@ -624,9 +650,13 @@ class AppController(
         return engine.isFinished && tolerance >= 0 && abs(finalDiffSeconds(plan)) <= tolerance
     }
 
-    fun startTimer() {
+    fun startTimer() = startTimerAt(0, emptyList())
+
+    /** Starts the timer at segment [index], with the time of the segments before it filled in ([before]). */
+    private fun startTimerAt(index: Int, before: List<Long>) {
         val plan = activePlan ?: return
         if (plan.segments.isEmpty()) return
+        if (plan.meeting == null) meetingLateSeconds = 0
         alerted.clear()
         celebrating = false
         dndWarned = false
@@ -635,7 +665,7 @@ class AppController(
             // For "last used" sorting
             replacePlan(plan.id) { it.copy(lastUsedAtEpochMs = platform.epochMs()) }
         }
-        engine.start(plan.segments.size)
+        if (index > 0) engine.startAt(plan.segments.size, index, before) else engine.start(plan.segments.size)
         currentScreen = AppScreen.TIMER
         afterChange()
     }
@@ -745,12 +775,81 @@ class AppController(
         }
     }
 
-    fun startMeeting() {
+    fun startMeeting() = startMeetingAt(0)
+
+    /**
+     * Starts the meeting at part [index] (0 = from the start). Joining midway: the parts before it
+     * count as done on time, and when the meeting start is set, the clock decides how far ahead or
+     * behind it is: "it's 19:10 and we're at part 5, planned for 19:05" is 5 minutes behind.
+     * Starting from the first part a little after the start time counts the same way.
+     */
+    fun startMeetingAt(index: Int) {
         val plan = meetings.chosenToRun() ?: return
+        val at = index.coerceIn(0, plan.segments.lastIndex.coerceAtLeast(0))
+        val before = plan.segments.take(at).map { it.targetSeconds * 1000L }
+        val start = meetingStartMs(plan.meeting?.kind ?: MeetingKind.MIDWEEK)
+        val now = platform.epochMs()
+        meetingLateSeconds = if (start == null) 0 else ((now - start) / 1000 - before.sum() / 1000).toInt()
         activePlan = plan
         isQuickTimer = false
         drill = null
-        startTimer()
+        startTimerAt(at, before)
+    }
+
+    /**
+     * How much later than its start time (minus the parts already done on time) the running meeting
+     * began. Added to "ahead/behind" and taken off the spare time. 0 when no start time is set.
+     */
+    var meetingLateSeconds by mutableStateOf(0)
+        private set
+
+    /**
+     * Today's start of a meeting of [kind], from Settings. Null when it isn't set, or when now is
+     * too far from it to be that meeting (practising another day, say).
+     */
+    fun meetingStartMs(kind: MeetingKind): Long? {
+        val minutes = settings.meetingStart(kind).takeIf { it >= 0 } ?: return null
+        val now = platform.epochMs()
+        val start = platform.sameDayAt(now, minutes)
+        return start.takeIf { now in (it - 2 * 3_600_000L)..(it + 4 * 3_600_000L) }
+    }
+
+    /**
+     * Seconds until the meeting of [kind] starts, for the countdown on the meeting screen. Null when the
+     * start isn't set, it isn't the meeting day, or the start has passed.
+     */
+    fun meetingCountdownSeconds(kind: MeetingKind): Int? {
+        val minutes = settings.meetingStart(kind).takeIf { it >= 0 } ?: return null
+        val now = platform.epochMs()
+        if (weekdayOf(platform.localDateIso(now)) != settings.meetingDay(kind)) return null
+        val left = platform.sameDayAt(now, minutes) - now
+        return if (left > 0) ((left + 999) / 1000).toInt() else null
+    }
+
+    /**
+     * The time of day each part of [plan] starts if the meeting keeps to plan from its start time,
+     * "19:05". Null when the start of that meeting isn't set.
+     */
+    fun meetingPlanClocks(plan: SpeechPlan): List<String>? {
+        val kind = plan.meeting?.kind ?: return null
+        val minutes = settings.meetingStart(kind).takeIf { it >= 0 } ?: return null
+        var at = platform.sameDayAt(platform.epochMs(), minutes)
+        return plan.segments.map { seg -> platform.formatClock(at).also { at += seg.targetSeconds * 1000L } }
+    }
+
+    /**
+     * Ahead (negative) or behind (positive) the plan, in seconds: the time lost or saved in the parts
+     * already done, plus the current part once it runs over. A meeting also counts a late start.
+     */
+    fun scheduleDiffSeconds(): Int {
+        val plan = activePlan ?: return 0
+        val late = if (plan.meeting != null) meetingLateSeconds else 0
+        if (engine.isFinished) return finalDiffSeconds(plan) + late
+        val elapsed = engine.allElapsedSeconds()
+        val index = engine.currentIndex.coerceAtMost(plan.segments.size)
+        val past = (0 until index).sumOf { elapsed[it] - plan.segments[it].targetSeconds }
+        val current = plan.segments.getOrNull(index)?.let { elapsed[index] - it.targetSeconds } ?: 0
+        return past + current.coerceAtLeast(0) + late
     }
 
     /**
@@ -862,6 +961,58 @@ class AppController(
     private fun afterChange() {
         if (engine.isRunning) startTicking() else stopTicking()
         syncDnd()
+        saveActiveRun()
+    }
+
+    // --- Carry on after the app was closed ---------------------------------------------
+    // The run is saved on every start, pause, next and undo (not every second: the times are
+    // worked out from when it started), and put back the next time the app opens.
+
+    private fun saveActiveRun() {
+        val plan = activePlan
+        if (plan == null || !engine.isActive || engine.isFinished || plan.isDrill) {
+            store.saveActiveRun(null)
+            return
+        }
+        val running = engine.runningSinceMs()
+        store.saveActiveRun(
+            SavedRun(
+                plan = plan,
+                quick = isQuickTimer,
+                index = engine.currentIndex,
+                recordedMs = engine.recorded,
+                runStartedEpochMs = if (engine.isRunning) platform.epochMs() - running else 0L,
+                lateSeconds = meetingLateSeconds,
+            ),
+        )
+    }
+
+    /** Puts back the run that was going when the app closed. Returns true if there was one. */
+    private fun restoreActiveRun(): Boolean {
+        val saved = store.loadActiveRun() ?: return false
+        val now = platform.epochMs()
+        // A speech must still be there, unchanged; a meeting and a quick timer bring their own plan
+        val plan = if (saved.quick || saved.plan.meeting != null) saved.plan
+        else speechPlans.firstOrNull { it.id == saved.plan.id && !it.archived }
+        val fresh = saved.runStartedEpochMs == 0L || now - saved.runStartedEpochMs in 0..MaxRestoreMs
+        if (plan == null || !fresh || plan.segments.size != saved.plan.segments.size ||
+            saved.index !in plan.segments.indices || saved.recordedMs.size != plan.segments.size
+        ) {
+            store.saveActiveRun(null)
+            return false
+        }
+        activePlan = plan
+        isQuickTimer = saved.quick
+        drill = null
+        meetingLateSeconds = saved.lateSeconds
+        engine.restore(
+            plan.segments.size, saved.index, saved.recordedMs,
+            runningForMs = if (saved.runStartedEpochMs > 0) now - saved.runStartedEpochMs else null,
+        )
+        currentScreen = AppScreen.TIMER
+        afterChange()
+        message = strings3.runRestored
+        return true
     }
 
     private fun startTicking() {
@@ -940,5 +1091,17 @@ class AppController(
         if (settings.lastSeenVersion != appVersion || (hadData && !settings.tutorialSeen)) {
             updateSettings { it.copy(lastSeenVersion = appVersion, tutorialSeen = it.tutorialSeen || hadData) }
         }
+
+        // A speech or meeting that was going when the app closed carries on
+        restoreActiveRun()
     }
+}
+
+/** A run left running for longer than this (the app closed and forgotten) isn't brought back. */
+private const val MaxRestoreMs = 12 * 3_600_000L
+
+/** 1 = Monday ... 7 = Sunday, for "2026-11-03". */
+fun weekdayOf(iso: String): Int {
+    val (y, m, d) = parseIsoDate(iso) ?: return 0
+    return (Math.floorMod(daysFromCivil(y, m, d) + 3, 7L) + 1).toInt()
 }

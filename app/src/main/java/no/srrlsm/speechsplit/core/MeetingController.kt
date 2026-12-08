@@ -84,10 +84,15 @@ class MeetingController(
     fun chosen(): SpeechPlan? {
         val lang = language
         val program3 = strings3ForCode(lang)
-        if (app.settings.meetingKind == MeetingKind.WEEKEND) return weekendMeeting(program3, app.strings3.meetingWeekendTitle)
+        // The weekend meeting has no week picker: it's always this week's
+        if (app.settings.meetingKind == MeetingKind.WEEKEND) return weekendMeeting(program3, app.strings3.meetingWeekendTitle, thisWeek)
         val week = program(lang)?.weeks?.firstOrNull { it.start == weekStart && it.parts.isNotEmpty() } ?: return null
         return midweekMeeting(week, program3, app.strings3.meetingMidweekTitle(weekLabel(week.start, app.languageCode)))
     }
+
+    /** Monday of this week, "2026-11-02". */
+    val thisWeek: String
+        get() = mondayOf(platform.localDateIso(platform.epochMs()))
 
     /** The picked meeting as the timer runs it: every split part replaced by its sub-parts. */
     fun chosenToRun(): SpeechPlan? = chosen()?.let { plan -> expandSubparts(plan) { subpartsOf(plan, it) } }
@@ -96,8 +101,15 @@ class MeetingController(
     // Kept per week and part (see subpartsKey), so the meeting can be prepared in advance.
 
     /** All sub-parts, by [subpartsKey]. */
-    var subparts by mutableStateOf(store.loadMeetingSubparts())
+    var subparts by mutableStateOf(emptyMap<String, List<SpeechSegment>>())
         private set
+
+    init {
+        // Tidies up on start: old weeks dropped, and 3.1's weekend sub-parts moved to this week
+        val saved = store.loadMeetingSubparts()
+        subparts = pruneSubparts(saved, mondayOf(platform.localDateIso(platform.epochMs()), -8), thisWeek)
+        if (subparts != saved) store.saveMeetingSubparts(subparts)
+    }
 
     fun subpartsOf(plan: SpeechPlan, segment: SpeechSegment): List<SpeechSegment> =
         subparts[subpartsKey(plan.meeting, segment.id)].orEmpty()
@@ -111,7 +123,7 @@ class MeetingController(
     /** Replaces all sub-parts (a library backup was opened) and saves. Old weeks are dropped along the way. */
     fun replaceSubparts(all: Map<String, List<SpeechSegment>>) {
         val oldest = mondayOf(platform.localDateIso(platform.epochMs()), -8)
-        subparts = pruneSubparts(all, oldest)
+        subparts = pruneSubparts(all, oldest, thisWeek)
         store.saveMeetingSubparts(subparts)
     }
 

@@ -110,7 +110,7 @@
     speechSort: "LAST_USED", installHintHidden: false,
     tutorialSeen: false, lastSeenVersion: "", runMode: "practice", meetingKind: "midweek", meetingLang: "",
   };
-  // subparts: sub-parts of meeting parts, by "2026-11-02/mw-p1" (midweek, per week) or "weekend/we-talk"
+  // subparts: sub-parts of meeting parts, by week and part: "2026-11-02/mw-p1" or "2026-11-02/we-talk"
   var data = { plans: [], runs: [], folders: [], subparts: {}, settings: Object.assign({}, DEFAULT_SETTINGS) };
   var hadData = false; // something was saved before this start (an existing user)
   function load() {
@@ -518,10 +518,10 @@
     return { id: MIDWEEK_ID, title: t3("meetingMidweekTitle")(weekLabel(week.start, lang)), segments: segs,
       meeting: { kind: "midweek", buffer: MIDWEEK_BUFFER, week: week.start, reading: week.reading || "" } };
   }
-  /** The weekend meeting is the same every week: 1 hour 45 minutes. */
+  /** The weekend meeting is the same every week: 1 hour 45 minutes. It's always this week's (no week picker). */
   function weekendPlan(l) {
     var S = window.STR3[l] || window.STR3.en;
-    return { id: WEEKEND_ID, title: t3("meetingWeekendTitle"), meeting: { kind: "weekend", buffer: 0 }, segments: [
+    return { id: WEEKEND_ID, title: t3("meetingWeekendTitle"), meeting: { kind: "weekend", buffer: 0, week: mondayIso(0) }, segments: [
       { id: "we-song1", title: S.songPrayer, targetSeconds: 300 },
       { id: "we-talk", title: S.publicTalk, targetSeconds: 30 * 60 },
       { id: "we-song2", title: S.song, targetSeconds: 300 },
@@ -542,15 +542,28 @@
   // --- Sub-parts of a meeting part ---------------------------------------------------
   // The chairman can split a part into sub-parts on the meeting screen (or bring in a saved speech),
   // for example when he has a part himself. Kept per week and part, so a meeting can be prepared ahead.
-  function subKey(plan, segId) { var m = plan.meeting; return (m && m.kind === "midweek" && m.week ? m.week : "weekend") + "/" + segId; }
+  // "weekend/we-talk" is how 3.1 kept the weekend meeting's, for every week at once: pruneSubs moves them to this week
+  function subKey(plan, segId) { var m = plan.meeting; return (m && m.week ? m.week : "weekend") + "/" + segId; }
   function subsOf(plan, seg) { return data.subparts[subKey(plan, seg.id)] || []; }
   /** Replaces a part's sub-parts (an empty list removes them) and saves. Old weeks are dropped along the way. */
   function setSubs(plan, seg, list) {
     var key = subKey(plan, seg.id);
     if (list.length) data.subparts[key] = list; else delete data.subparts[key];
-    var oldest = mondayIso(-8);
-    Object.keys(data.subparts).forEach(function (k) { var w = k.split("/")[0]; if (w !== "weekend" && w < oldest) delete data.subparts[k]; });
+    pruneSubs();
     save();
+  }
+  /** Drops old weeks, and moves 3.1's weekend sub-parts to this week (unless it has its own). Returns true if anything changed. */
+  function pruneSubs() {
+    var oldest = mondayIso(-8), now = mondayIso(0), changed = false;
+    Object.keys(data.subparts).forEach(function (k) {
+      var w = k.split("/")[0], list = data.subparts[k];
+      if (w === "weekend") {
+        var moved = now + "/" + k.slice(k.indexOf("/") + 1);
+        if (list && list.length && !data.subparts[moved]) data.subparts[moved] = list;
+        delete data.subparts[k]; changed = true;
+      } else if (w < oldest || !list || !list.length) { delete data.subparts[k]; changed = true; }
+    });
+    return changed;
   }
   /**
    * The plan the timer runs: every part that has sub-parts is replaced by them. If they're shorter than
@@ -933,6 +946,7 @@
         // Sub-parts for parts that have none here; what's here is kept
         Object.keys(subparts || {}).forEach(function (k) { if (!data.subparts[k]) data.subparts[k] = subparts[k]; });
       }
+      pruneSubs();
       save(); toast(f("importedCount")(count)); render();
     };
     dialog({ title: t("importLibraryTitle"), body: '<p class="sub" style="margin:0">' + esc(f("importLibraryText")(plans.length, runs.length)) + "</p>",
@@ -1879,6 +1893,7 @@
 
   // --- Start ------------------------------------------------------------------------
   load();
+  if (data.subparts && pruneSubs()) save();
   lang = resolveLang();
   if (restoreRun()) { afterChange(); setTimeout(function () { toast(t("restoredRun")); }, 400); }
   render();

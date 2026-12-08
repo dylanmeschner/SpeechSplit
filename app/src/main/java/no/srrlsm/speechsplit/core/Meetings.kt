@@ -79,8 +79,11 @@ fun midweekMeeting(week: MeetingWeek, s: Strings3, title: String): SpeechPlan {
     )
 }
 
-/** The weekend meeting: song and prayer, public talk 30, song, Watchtower Study 60, song and prayer. */
-fun weekendMeeting(s: Strings3, title: String): SpeechPlan = SpeechPlan(
+/**
+ * The weekend meeting: song and prayer, public talk 30, song, Watchtower Study 60, song and prayer.
+ * [week] is the Monday of the week it's in, so its sub-parts are kept for that week only.
+ */
+fun weekendMeeting(s: Strings3, title: String, week: String = ""): SpeechPlan = SpeechPlan(
     id = WEEKEND_MEETING_ID,
     title = title,
     segments = listOf(
@@ -90,18 +93,24 @@ fun weekendMeeting(s: Strings3, title: String): SpeechPlan = SpeechPlan(
         SpeechSegment("we-wt", s.watchtowerStudy, 60 * 60),
         SpeechSegment("we-song3", s.songPrayer, 5 * 60),
     ),
-    meeting = MeetingInfo(MeetingKind.WEEKEND),
+    meeting = MeetingInfo(MeetingKind.WEEKEND, week = week),
 )
 
 // --- Sub-parts ---------------------------------------------------------------------------
 // The chairman can split a part into sub-parts on the meeting screen (or bring in a saved
 // speech), for example when he has a part himself. They're kept per week and part.
 
-/** Where a part's sub-parts are kept: "2026-11-02/mw-p1" (midweek, by week) or "weekend/we-talk". */
+/**
+ * Where a part's sub-parts are kept: by week and part, "2026-11-02/mw-p1" or "2026-11-02/we-talk"
+ * (the part ids tell the two meetings apart). "weekend/we-talk" is how 3.1 kept the weekend
+ * meeting's, for every week at once; [pruneSubparts] moves those to the current week.
+ */
 fun subpartsKey(meeting: MeetingInfo?, segmentId: String): String {
-    val week = if (meeting != null && meeting.kind == MeetingKind.MIDWEEK && meeting.week.isNotBlank()) meeting.week else "weekend"
+    val week = meeting?.week?.takeIf { it.isNotBlank() } ?: LEGACY_WEEKEND_KEY
     return "$week/$segmentId"
 }
+
+private const val LEGACY_WEEKEND_KEY = "weekend"
 
 /**
  * The plan the timer runs: every part that has sub-parts is replaced by them, in order.
@@ -129,12 +138,23 @@ fun expandSubparts(plan: SpeechPlan, subpartsOf: (SpeechSegment) -> List<SpeechS
     return plan.copy(segments = out)
 }
 
-/** Drops sub-parts of midweek weeks that started before [oldestWeek] ("2026-09-07"). */
-fun pruneSubparts(all: Map<String, List<SpeechSegment>>, oldestWeek: String): Map<String, List<SpeechSegment>> =
-    all.filter { (key, list) ->
+/**
+ * Drops sub-parts of weeks that started before [oldestWeek] ("2026-09-07"). Weekend sub-parts kept
+ * the 3.1 way ("weekend/we-talk") are moved to [currentWeek], unless that week already has its own.
+ */
+fun pruneSubparts(all: Map<String, List<SpeechSegment>>, oldestWeek: String, currentWeek: String): Map<String, List<SpeechSegment>> {
+    val out = LinkedHashMap<String, List<SpeechSegment>>()
+    for ((key, list) in all) {
         val week = key.substringBefore('/')
-        list.isNotEmpty() && (week == "weekend" || week >= oldestWeek)
+        if (list.isNotEmpty() && week != LEGACY_WEEKEND_KEY && week >= oldestWeek) out[key] = list
     }
+    for ((key, list) in all) {
+        if (list.isEmpty() || key.substringBefore('/') != LEGACY_WEEKEND_KEY) continue
+        val moved = currentWeek + "/" + key.substringAfter('/')
+        if (moved !in out) out[moved] = list
+    }
+    return out
+}
 
 // --- Dates, without any date library (works on every platform) ------------------------
 
